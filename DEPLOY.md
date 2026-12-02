@@ -406,7 +406,6 @@ Pinned base images used by Docker builds in launch-critical services.
 | Variable | Status | Used by | Purpose |
 |---|---|---|---|
 | `DOCKERHUB_USERNAME` | set (`decentralchain`) | `deploy-bps.yml`, `deploy-scanner.yml`, `deploy-data-service.yml`, `publish-node-scala.yml` (node-scala) | Docker Hub username paired with `DOCKERHUB_TOKEN` |
-| `INFRA_DEPLOY_ENABLED` | set (`false`) | `deploy-bps.yml`, `deploy-scanner.yml`, `deploy-data-service.yml` | Guard that enables infra-backed service rollout after servers are ready |
 
 Additional repo-specific CI/CD facts outside the core launch path:
 
@@ -601,10 +600,10 @@ Application-level tuning knobs with safe defaults (not set in compose or bootstr
 |---|---|---|
 | `IMAGE_TAG` | deploy workflow export | `ghcr.io/<org>/blockchain-postgres-sync:<sha>` |
 | `NETWORK` | deploy workflow export | `mainnet`, `stagenet`, or `testnet` |
-| `STARTING_HEIGHT` | compose constant | `0` by default |
-| `BLOCKCHAIN_UPDATES_URL` | `env_file` | inherited from server env |
-| `CHAIN_ID` | `env_file` | inherited from server env |
-| `PGHOST` / `PGPORT` / `PGDATABASE` / `PGUSER` / `PGPASSWORD` | `env_file` | inherited from server env (BPS reads PG* via `envy::prefixed("PG")`) |
+| `BPS_STARTING_HEIGHT` | compose constant | `1` (the node rejects 0) |
+| `BPS_BLOCKCHAIN_UPDATES_URL` | `env_file` | per-service env file (`blockchain-postgres-sync-<network>.env`) |
+| `BPS_CHAIN_ID` | `env_file` | per-service env file |
+| `PGHOST` / `PGPORT` / `PGDATABASE` / `PGUSER` / `PGPASSWORD` | `env_file` | BPS reads `POSTGRES__*` (envy prefix `POSTGRES__`), rendered into its per-service env file |
 | `METRICS_PORT` | image default | `9090` unless overridden |
 
 Runtime facts:
@@ -861,9 +860,9 @@ Cubensis build-time injections exposed through Vite defines:
 | `DecentralChain` | `ci.yml` | push / PR | n/a | `NX_CLOUD_ACCESS_TOKEN`, `CODECOV_TOKEN` | Monorepo CI |
 | `DecentralChain` | `release.yml` | release process | n/a | `NPM_TOKEN` | npm release pipeline |
 | `DecentralChain` | `deploy-exchange.yml` | `exchange/v*.*.*`, manual dispatch | all 3 | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `SENTRY_AUTH_TOKEN` | Build and deploy exchange to Cloudflare Pages |
-| `DecentralChain` | `deploy-scanner.yml` | `scanner/v*.*.*`, manual dispatch | all 3 | `DOCKERHUB_TOKEN`, `DOCKERHUB_USERNAME`, `SENTRY_AUTH_TOKEN`, `INFRA_DEPLOY_ENABLED`, infra `DEPLOY_*`, `GHCR_TOKEN` | Build/push scanner image, then infra deploy |
-| `DecentralChain` | `deploy-data-service.yml` | `data-service/v*.*.*`, manual dispatch | all 3 | `DOCKERHUB_TOKEN`, `DOCKERHUB_USERNAME`, `INFRA_DEPLOY_ENABLED`, infra `DEPLOY_*`, `GHCR_TOKEN` | Build/push data-service image, then infra deploy |
-| `DecentralChain` | `deploy-bps.yml` | `bps/v*.*.*`, manual dispatch | mainnet via tag, stagenet/testnet manually | `DOCKERHUB_TOKEN`, `DOCKERHUB_USERNAME`, `INFRA_DEPLOY_ENABLED`, infra `DEPLOY_*`, `GHCR_TOKEN` | Build/push BPS image, then infra deploy |
+| `DecentralChain` | `deploy-scanner.yml` | `scanner/v*.*.*`, manual dispatch | all 3 | `DOCKERHUB_TOKEN`, `DOCKERHUB_USERNAME`, `SENTRY_AUTH_TOKEN`, infra `DEPLOY_*`, `GHCR_TOKEN` | Build/push scanner image, then infra deploy |
+| `DecentralChain` | `deploy-data-service.yml` | `data-service/v*.*.*`, manual dispatch | all 3 | `DOCKERHUB_TOKEN`, `DOCKERHUB_USERNAME`, infra `DEPLOY_*`, `GHCR_TOKEN` | Build/push data-service image, then infra deploy |
+| `DecentralChain` | `deploy-bps.yml` | `bps/v*.*.*`, manual dispatch | mainnet via tag, stagenet/testnet manually | `DOCKERHUB_TOKEN`, `DOCKERHUB_USERNAME`, infra `DEPLOY_*`, `GHCR_TOKEN` | Build/push BPS image, then infra deploy |
 | `DecentralChain` | `deploy-cubensis.yml` | `cubensis/v*.*.*`, manual dispatch | n/a | all `CHROME_*`, `FIREFOX_*`, `EDGE_*` secrets | Publish extension bundles |
 | `DecentralChain` | `publish-blst.yml` | release | n/a | `MAVEN_CENTRAL_*`, `MAVEN_GPG_PRIVATE_KEY`, `MAVEN_GPG_PASSPHRASE`, `MAVEN_GPG_KEY_ID`, `NVD_API_KEY` | Publish JVM package |
 | `DecentralChain` | `publish-curve25519.yml` | release | n/a | same as above | Publish JVM package |
@@ -894,8 +893,7 @@ Cubensis build-time injections exposed through Vite defines:
 ### Important behavior notes
 
 - `deploy-container.yml` reads `DEPLOY_*` from the `infra` repo environment, not the calling repo.
-- `deploy-scanner.yml`, `deploy-data-service.yml`, and `deploy-bps.yml` only call infra deploy when `INFRA_DEPLOY_ENABLED == 'true'`.
-- `INFRA_DEPLOY_ENABLED` is a **repository-level variable** on the `DecentralChain` repo, not an org-level variable.
+- The service deploy workflows no longer read an enable flag (`INFRA_DEPLOY_ENABLED` was removed from them; the repository variable can be deleted). Each one runs a `gate` job first (the commit must be on `main`) and then calls infra `deploy-container.yml`.
 - `NX_NO_CLOUD` is a **repository-level variable** on `DecentralChain`; defaults to `true` in workflow expressions.
 - `node-scala/publish-node-scala.yml` is an image publication pipeline; `deploy-node-scala.yml` is the full deploy pipeline that calls it.
 - `matcher/publish-matcher.yml` is an image publication pipeline; `deploy-matcher.yml` is the full deploy pipeline that calls it.
@@ -1000,11 +998,9 @@ gh secret set "${NETWORK^^}_DEPLOY_HOST_FINGERPRINT" --body "$FINGERPRINT" --org
 gh secret set "${NETWORK^^}_DEPLOY_SSH_KEY"    --body "$(cat deploy_key_${NETWORK} | base64 | tr -d '\n')" --org Decentral-America
 ```
 
-### 8. Enable infra-backed service deploys in the monorepo
+### 8. Infra-backed service deploys need no switch
 
-```bash
-gh variable set INFRA_DEPLOY_ENABLED --body "true" --repo Decentral-America/DecentralChain
-```
+The monorepo service deploys have no enable flag any more; they run once the Phase 4 environment secrets exist. If the old `INFRA_DEPLOY_ENABLED` repository variable still exists on `Decentral-America/DecentralChain`, it is unused and can be deleted.
 
 ### 9. Deploy launch-critical services in dependency order
 
@@ -1063,7 +1059,6 @@ Use manual dispatch when:
 
 - `provision.yml` plan/apply succeeds for the target network
 - `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`, and `DEPLOY_HOST_FINGERPRINT` exist in the corresponding `infra` environment
-- `INFRA_DEPLOY_ENABLED` is `true` before expecting container rollout
 
 ### Server-side containers
 
@@ -1096,7 +1091,7 @@ Authoritative for provisioning and reusable service rollout.
 
 - `provision.yml` is the only audited infrastructure provision path.
 - `deploy-container.yml` is the only audited reusable SSH container deploy path.
-- Compose files exist only for `scanner`, `data-service`, and `blockchain-postgres-sync`.
+- Compose files in `compose/`: `admin-dashboard`, `blockchain-postgres-sync`, `caddy`, `data-service` (API plus pairs daemon), `grafana`, `loki`, `matcher`, `node-scala`, `prometheus` (with Alertmanager), `redis`, `scanner` and `websocket-api`. `deploy-container.yml` rolls out any of them by service name.
 
 ### `Ecosystem/DecentralChain`
 
@@ -1189,7 +1184,6 @@ Conclusion: docs site publishing exists, but it is separate from the blockchain 
 | ~~high~~ | ~~`DOCKERHUB_USERNAME`~~ | ~~Docker Hub auth step is incomplete~~ | SET Done — set at org level; node-scala aligned to org standard |
 | ~~high~~ | ~~`SENTRY_AUTH_TOKEN`~~ | ~~No production source maps for Exchange or Scanner~~ | SET Done — set at org level |
 | ~~high~~ | ~~`VITE_SENTRY_DSN` for Exchange and Scanner~~ | ~~Runtime error reporting disabled~~ | SET Done — DSNs set in `.env.production` (Exchange, Scanner) and `.env` (Cubensis) |
-| high | `INFRA_DEPLOY_ENABLED` remains false until provisioning is complete | Service deploy step intentionally skipped | Enable after secrets and hosts are ready |
 | ~~high~~ | ~~Publish workflows lack `concurrency:` blocks~~ | ~~Parallel publish runs can corrupt Central Portal staging bundles~~ | SET Done — all 8 `publish-*.yml` now have `concurrency: { group: publish-<name>, cancel-in-progress: false }` |
 | ~~high~~ | ~~Publish workflows lack `timeout-minutes`~~ | ~~Runaway builds consume unlimited GHA minutes~~ | SET Done — all publish jobs now have `timeout-minutes: 30` (ride: 45) |
 | ~~high~~ | ~~No CodeQL or SAST scanning in any workflow~~ | ~~Static analysis coverage gap (OWASP CI/CD A01)~~ | SET Done — `codeql.yml` runs weekly (JavaScript/TypeScript + Actions). Semgrep in node-scala CI. |
@@ -1591,13 +1585,9 @@ echo "Fingerprint: $FINGERPRINT"
 
 ---
 
-### PHASE 5 — Enable infra deploy gate
+### PHASE 5 — Nothing to enable
 
-`INFRA_DEPLOY_ENABLED` is a repository-level variable on `Decentral-America/DecentralChain`. Set it only after the `testnet` environment secrets from Phase 4 are in place.
-
-```bash
-gh variable set INFRA_DEPLOY_ENABLED --body "true" --repo Decentral-America/DecentralChain
-```
+There is no deploy gate variable any more: the service deploy workflows in `DecentralChain` call infra `deploy-container.yml` as soon as their own `gate` job passes, so Phase 4's `testnet` environment secrets are the only prerequisite.
 
 ---
 
