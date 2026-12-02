@@ -178,3 +178,25 @@ jobs:
           else
             gh issue create --repo "${{ github.repository }}" --title "$TITLE" --body "$BODY" --label ci
           fi
+
+  close-on-success:
+    name: Close failure issue after a green full run on main
+    runs-on: ubuntu-latest
+    needs: [e2e]
+    timeout-minutes: 5
+    # ECO-2102: the failure issue had no resolve path and stayed open after green runs (#327). Only a
+    # full-suite run proves the condition is gone.
+    if: success() && github.ref == 'refs/heads/main' && (inputs.suite == '' || inputs.suite == 'full')
+    permissions:
+      issues: write
+    steps:
+      - name: Close open failure issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TITLE="${{ github.workflow }} failing on main"
+          RUN="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          for N in $(gh issue list --repo "${{ github.repository }}" --state open --search "in:title \"$TITLE\"" --json number,title --jq ".[] | select(.title == \"$TITLE\") | .number"); do
+            gh issue close "$N" --repo "${{ github.repository }}" --comment "Green full run: $RUN"
+          done
