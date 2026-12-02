@@ -17,7 +17,8 @@
 # stagenet deploy requires approval from the release-approvers team before it
 # runs (testnet is intentionally left ungated for iteration speed). Secrets
 # themselves are org-level with a network prefix (TESTNET_/STAGENET_/MAINNET_
-# DEPLOY_*), selected via ternary below — not environment-scoped secrets —
+# DEPLOY_*), selected by an explicit per-network expression below (anything else
+# selects nothing; there is no fallback) — not environment-scoped secrets —
 # because workflow_call cannot read the callee's environment secrets across
 # repos. The environment key here is purely for the approval gate.
 #
@@ -100,6 +101,15 @@ jobs:
       security-events: write  # upload SARIF to GitHub Security tab
 
     steps:
+      - name: Refuse an unknown network
+        env:
+          NETWORK: ${{ inputs.network }}
+        run: |
+          case "$NETWORK" in
+            testnet|stagenet|mainnet) ;;
+            *) echo "::error::unknown network '${NETWORK}' (expected testnet, stagenet or mainnet)"; exit 1 ;;
+          esac
+
       - name: Refuse the main node (it has its own deploy path)
         if: inputs.service == 'node-scala'
         run: |
@@ -192,15 +202,15 @@ jobs:
         # ssh/known_hosts and an ssh config with StrictHostKeyChecking yes. The old trust-on-first-use scan
         # trusted whatever key the host presented on every run; a host with no pin is refused.
         env:
-          DEPLOY_HOST: ${{ inputs.network == 'testnet' && secrets.TESTNET_DEPLOY_HOST || inputs.network == 'stagenet' && secrets.STAGENET_DEPLOY_HOST || secrets.MAINNET_DEPLOY_HOST }}
-          DEPLOY_KEY:  ${{ inputs.network == 'testnet' && secrets.TESTNET_DEPLOY_SSH_KEY || inputs.network == 'stagenet' && secrets.STAGENET_DEPLOY_SSH_KEY || secrets.MAINNET_DEPLOY_SSH_KEY }}
+          DEPLOY_HOST: ${{ inputs.network == 'testnet' && secrets.TESTNET_DEPLOY_HOST || inputs.network == 'stagenet' && secrets.STAGENET_DEPLOY_HOST || inputs.network == 'mainnet' && secrets.MAINNET_DEPLOY_HOST || '' }}
+          DEPLOY_KEY:  ${{ inputs.network == 'testnet' && secrets.TESTNET_DEPLOY_SSH_KEY || inputs.network == 'stagenet' && secrets.STAGENET_DEPLOY_SSH_KEY || inputs.network == 'mainnet' && secrets.MAINNET_DEPLOY_SSH_KEY || '' }}
         run: ./scripts/ssh-setup.sh "$DEPLOY_HOST"
 
       - name: Upload compose file to server
         # Uploads compose/<service>.yml to $compose_dir/ (filename only, no subdirectory prefix).
         env:
-          DEPLOY_HOST: ${{ inputs.network == 'testnet' && secrets.TESTNET_DEPLOY_HOST || inputs.network == 'stagenet' && secrets.STAGENET_DEPLOY_HOST || secrets.MAINNET_DEPLOY_HOST }}
-          DEPLOY_USER: ${{ inputs.network == 'testnet' && secrets.TESTNET_DEPLOY_USER || inputs.network == 'stagenet' && secrets.STAGENET_DEPLOY_USER || secrets.MAINNET_DEPLOY_USER }}
+          DEPLOY_HOST: ${{ inputs.network == 'testnet' && secrets.TESTNET_DEPLOY_HOST || inputs.network == 'stagenet' && secrets.STAGENET_DEPLOY_HOST || inputs.network == 'mainnet' && secrets.MAINNET_DEPLOY_HOST || '' }}
+          DEPLOY_USER: ${{ inputs.network == 'testnet' && secrets.TESTNET_DEPLOY_USER || inputs.network == 'stagenet' && secrets.STAGENET_DEPLOY_USER || inputs.network == 'mainnet' && secrets.MAINNET_DEPLOY_USER || '' }}
         run: |
           set -euo pipefail
           scp -i ~/.ssh/deploy_key \
@@ -209,8 +219,8 @@ jobs:
 
       - name: Pull image, deploy, and auto-rollback on failure
         env:
-          DEPLOY_HOST:       ${{ inputs.network == 'testnet' && secrets.TESTNET_DEPLOY_HOST || inputs.network == 'stagenet' && secrets.STAGENET_DEPLOY_HOST || secrets.MAINNET_DEPLOY_HOST }}
-          DEPLOY_USER:       ${{ inputs.network == 'testnet' && secrets.TESTNET_DEPLOY_USER || inputs.network == 'stagenet' && secrets.STAGENET_DEPLOY_USER || secrets.MAINNET_DEPLOY_USER }}
+          DEPLOY_HOST:       ${{ inputs.network == 'testnet' && secrets.TESTNET_DEPLOY_HOST || inputs.network == 'stagenet' && secrets.STAGENET_DEPLOY_HOST || inputs.network == 'mainnet' && secrets.MAINNET_DEPLOY_HOST || '' }}
+          DEPLOY_USER:       ${{ inputs.network == 'testnet' && secrets.TESTNET_DEPLOY_USER || inputs.network == 'stagenet' && secrets.STAGENET_DEPLOY_USER || inputs.network == 'mainnet' && secrets.MAINNET_DEPLOY_USER || '' }}
           INPUT_IMAGE:       ${{ inputs.image }}
           INPUT_NETWORK:     ${{ inputs.network }}
           INPUT_SERVICE:     ${{ inputs.service }}

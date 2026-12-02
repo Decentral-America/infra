@@ -2,25 +2,52 @@ name: Deploy Monitoring Stack
 on:
   workflow_dispatch:
     inputs:
+      network:
+        description: 'Target network'
+        required: true
+        default: 'testnet'
+        type: choice
+        options: [testnet, stagenet, mainnet]
       reason:
         description: 'Reason for manual deploy'
         required: false
         default: 'manual'
   workflow_call:
+    inputs:
+      network:
+        description: 'Target network'
+        required: true
+        type: string
 permissions:
   contents: read
 concurrency:
-  group: deploy-monitoring-stack
+  group: deploy-monitoring-stack-${{ inputs.network }}
   cancel-in-progress: false
 jobs:
   deploy:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    environment: testnet
+    environment: ${{ inputs.network }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Resolve network (refuses unknown or not-set-up networks)
+        id: net
+        env:
+          NETWORK: ${{ inputs.network }}
+        run: ./scripts/resolve-network.sh "$NETWORK" --deploy >> "$GITHUB_OUTPUT"
+      # monitoring/ (prometheus.yml, alerts, dashboards) and monitoring/scripts/deploy-monitoring.sh
+      # describe testnet only. Shipping them to another host would monitor the wrong network.
+      - name: Refuse networks without a monitoring configuration
+        if: inputs.network != 'testnet'
+        env:
+          NETWORK: ${{ inputs.network }}
+        run: |
+          echo "::error::no monitoring configuration for ${NETWORK}: monitoring/ is testnet-only"
+          exit 1
+
       # The VPS Prometheus scrapes the LKE chain metrics-exporter directly
       # (job lke-chain, monitoring/prometheus.yml). Its target is the LKE
       # worker's public IP, which changes whenever the cluster or node is
@@ -32,7 +59,7 @@ jobs:
         env:
           LINODE_TOKEN: ${{ secrets.LINODE_TOKEN }}
           LKE_NODE_IP: ${{ vars.LKE_NODE_IP }}
-          LKE_CLUSTER_LABEL: dcc-peer-testnet
+          LKE_CLUSTER_LABEL: ${{ steps.net.outputs.lke_label }}
           # Keep in sync with clusters/testnet/monitoring/metrics-exporter.yaml
           # (nodePort) and terraform/lke.tf (local.lke_chain_exporter_nodeport).
           LKE_EXPORTER_NODEPORT: '32092'
@@ -52,7 +79,7 @@ jobs:
           fi
           if [[ -n "$ip" ]]; then
             echo "LKE chain-exporter target: ${ip}:${LKE_EXPORTER_NODEPORT}"
-            jq -n --arg t "${ip}:${LKE_EXPORTER_NODEPORT}" '[{targets: [$t], labels: {cluster: "dcc-peer-testnet"}}]' > lke-chain.json
+            jq -n --arg t "${ip}:${LKE_EXPORTER_NODEPORT}" --arg c "$LKE_CLUSTER_LABEL" '[{targets: [$t], labels: {cluster: $c}}]' > lke-chain.json
           else
             echo "::warning::Could not resolve the LKE worker IP (no LKE_NODE_IP variable, no cluster '${LKE_CLUSTER_LABEL}', or no LINODE_TOKEN). Shipping an empty lke-chain target list; LkeGeneratorsDown will fire until this is fixed and the stack is redeployed."
             echo '[]' > lke-chain.json
@@ -61,9 +88,9 @@ jobs:
 
       - name: Deploy monitoring config to VPS
         env:
-          DEPLOY_KEY:  ${{ secrets.TESTNET_DEPLOY_SSH_KEY }}
-          SSH_HOST: ${{ secrets.TESTNET_DEPLOY_HOST }}
-          SSH_USER: ${{ secrets.TESTNET_DEPLOY_USER }}
+          DEPLOY_KEY:  ${{ inputs.network == 'testnet' && secrets.TESTNET_DEPLOY_SSH_KEY || inputs.network == 'stagenet' && secrets.STAGENET_DEPLOY_SSH_KEY || inputs.network == 'mainnet' && secrets.MAINNET_DEPLOY_SSH_KEY || '' }}
+          SSH_HOST: ${{ inputs.network == 'testnet' && secrets.TESTNET_DEPLOY_HOST || inputs.network == 'stagenet' && secrets.STAGENET_DEPLOY_HOST || inputs.network == 'mainnet' && secrets.MAINNET_DEPLOY_HOST || '' }}
+          SSH_USER: ${{ inputs.network == 'testnet' && secrets.TESTNET_DEPLOY_USER || inputs.network == 'stagenet' && secrets.STAGENET_DEPLOY_USER || inputs.network == 'mainnet' && secrets.MAINNET_DEPLOY_USER || '' }}
         run: |
           set -euo pipefail
           ./scripts/ssh-setup.sh "$SSH_HOST"
