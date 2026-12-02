@@ -21,9 +21,9 @@ All workflows live in `Decentral-America/DecentralChain`. Always pass `--repo De
 | `exchange`, `dex` | `Deploy Exchange` | mainnet, stagenet, testnet | **Yes** |
 | `data-service`, `data` | `Deploy Data Service` | mainnet, stagenet, testnet | No |
 | `scanner`, `explorer` | `Deploy Scanner` | mainnet, stagenet, testnet | No |
-| `websocket-api`, `ws`, `websocket` | `Deploy WebSocket API` | stagenet, testnet | No |
-| `admin-dashboard`, `admin`, `dashboard` | `Deploy Admin Dashboard` | testnet, mainnet | No |
-| `bps` | `Deploy BPS` | stagenet, testnet | No |
+| `websocket-api`, `ws`, `websocket` | `Deploy WebSocket API` | mainnet, stagenet, testnet | No |
+| `admin-dashboard`, `admin`, `dashboard` | `Deploy Admin Dashboard` | mainnet, stagenet, testnet | No |
+| `bps` | `Deploy BPS` | mainnet, stagenet, testnet | No |
 
 If the network isn't in that app's list, stop and say so — `workflow_dispatch` rejects a `choice` value outside its options.
 

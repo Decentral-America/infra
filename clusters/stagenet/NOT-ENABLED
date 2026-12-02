@@ -1,0 +1,3 @@
+stagenet is a layout only: it is not deployed and no Flux instance reconciles it.
+scripts/resolve-network.sh refuses every --deploy workflow for stagenet while this file exists.
+Before removing it, see docs/decisions/2026-12-02-per-network-layout.md ("Before enabling").

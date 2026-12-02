@@ -30,12 +30,19 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
+      # ── Per-network layout ────────────────────────────────────────────────────
+      # node-config/<net>, plugins/<net> and clusters/<net> are rendered from templates/. Networks may
+      # differ only in the identity keys of templates/networks/<net>.json (plus the node image pin);
+      # any other difference, hand edit or extra file fails here.
+      - name: Check networks differ only in identity (template render diff)
+        run: python3 scripts/render-networks.py --check
+
       # ── Node image parity (rule D6) ───────────────────────────────────────────
-      # All four testnet nodes must pin the same node-scala digest: the VPS main
-      # node (node-config/testnet/vps-image.env) and gen-0/gen-1/val-0
-      # (clusters/testnet/apps/nodes.yaml).
+      # All four nodes of a network must pin the same node-scala digest: the VPS main
+      # node (node-config/<net>/vps-image.env) and gen-0/gen-1/val-0
+      # (clusters/<net>/apps/nodes.yaml).
       - name: Check node-scala digest parity (VPS vs LKE)
-        run: ./scripts/check-digest-parity.sh
+        run: for net in testnet stagenet mainnet; do ./scripts/check-digest-parity.sh "$net"; done
 
       # A ConfigMap change alone never restarts the node pods, and the nodes read dcc.conf only at
       # startup. Each StatefulSet's checksum/config annotation must match its ConfigMap so that a config
@@ -72,6 +79,22 @@ jobs:
           done
           echo "== clusters/testnet/policy (no kustomization.yaml; Flux generates one)"
           docker run --rm -v "$PWD:/w:ro" -w /w "$KUBECONFORM" -strict -summary -skip KubeControllersConfiguration "${SCHEMAS[@]}" clusters/testnet/policy/
+          # stagenet/mainnet are not deployed: they hold no Secrets and no flux-system components yet,
+          # so they are built from a scratch copy with empty stand-in Secrets.
+          for net in stagenet mainnet; do
+            C="$RUNNER_TEMP/layout/$net"
+            mkdir -p "$C"
+            cp -R "clusters/$net/." "$C/"
+            for s in gen-0 gen-1 val-0; do
+              printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: %s-wallet\n  namespace: dcc\n' "$s" > "$C/apps/$s-wallet.secret.yaml"
+            done
+            for d in apps monitoring metrics-server; do
+              echo "== kustomize build clusters/$net/$d (layout check)"
+              docker run --rm -v "$C:/w:ro" -w /w "$KUSTOMIZE" build "$d" > "$RUNNER_TEMP/build.yaml"
+              docker run --rm -i "$KUBECONFORM" -strict -summary -skip CustomResourceDefinition "${SCHEMAS[@]}" - < "$RUNNER_TEMP/build.yaml"
+            done
+            docker run --rm -v "$C:/w:ro" -w /w "$KUBECONFORM" -strict -summary -skip KubeControllersConfiguration "${SCHEMAS[@]}" policy/
+          done
 
       # ── Generated edge config ─────────────────────────────────────────────────
       - name: Caddyfile render + caddy validate
@@ -111,9 +134,11 @@ jobs:
       - name: Check node plugins do not shadow node image classes
         run: |
           set -euo pipefail
-          # shellcheck disable=SC1091
-          source node-config/testnet/vps-image.env
-          ./scripts/check-plugin-shadowing.sh "$NODE_SCALA_IMAGE" plugins/testnet
+          for net in testnet stagenet mainnet; do
+            # shellcheck disable=SC1090
+            source "node-config/$net/vps-image.env"
+            ./scripts/check-plugin-shadowing.sh "$NODE_SCALA_IMAGE" "plugins/$net"
+          done
 
       # ── OpenTofu ──────────────────────────────────────────────────────────────
       - name: Setup OpenTofu

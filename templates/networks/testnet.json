@@ -1,0 +1,21 @@
+{
+  "CHAIN_ID_CHAR": "!",
+  "GENESIS_TIMESTAMP": "1788539579643",
+  "GENESIS_BLOCK_TIMESTAMP": "1788539579643",
+  "GENESIS_BASE_TARGET": "218",
+  "GENESIS_SIGNATURE": "5be1Fs9oqWGnUt1vVpBDXaJNN583tqic72hFwY9mmMf56n5WevrmwqMzdLSRVdEu7DWGhuQkVL1zhYBn4iuz9DX4",
+  "GENESIS_TRANSACTIONS": [
+    "{ recipient = \"31VMNVAvVh67dPZ41nMnYZvhoZFW7wwPrmq\", amount = 1000000000000000 }",
+    "{ recipient = \"31LQd8WcvtYXMjHzNKzRrgZy8P3NnLQvPnk\", amount = 1000000000000000 }",
+    "{ recipient = \"31PmKNdHAU5sZbtg8TrzKh8WfE7E8xBc9WD\", amount = 2000000000000000 }",
+    "{ recipient = \"31dLhqhGoGVhtkf5msWFmgZn1ErrVR6b9qV\", amount = 2000000000000000 }",
+    "{ recipient = \"31RPEKcz71a3hdxt8z7qLhTpRMuRV2kUyr6\", amount = 4000000000000000 }"
+  ],
+  "SEED_PEERS": [],
+  "MAIN_NODE_IP": "50.116.30.244",
+  "LKE_NODE_IP": "139.162.144.243",
+  "API_KEY_HASH_MAIN": "GuY55A4zsHZuxJPxCPKCv7qybj5YKJwQZgJUm3HKqVYs",
+  "API_KEY_HASH_GEN_0": "5Feu9tbqwX1QMyN7fms8CiTktD35Y2C3WjuhuDm7Pj7M",
+  "API_KEY_HASH_GEN_1": "EEPRZ4c3zBv2CzrLJSqETAiPTLwZfrMVcpAKFxiMaSgH",
+  "API_KEY_HASH_VAL_0": "6e2q8F5AjujoecorKb5Tf7Qt4Q6AAJT6qjzyAWRKiDKK"
+}

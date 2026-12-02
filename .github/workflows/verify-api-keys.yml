@@ -3,18 +3,36 @@ name: Verify API Key Rotation
 # Fails with a clear error if any node still rejects the key (wrong hash in config).
 on:
   workflow_call:
-  workflow_dispatch: {}
+    inputs:
+      network:
+        description: 'Target network'
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      network:
+        description: 'Target network'
+        required: true
+        default: 'testnet'
+        type: choice
+        options: [testnet, stagenet, mainnet]
 permissions:
   contents: read
 jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    environment: testnet
+    environment: ${{ inputs.network }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Resolve network (refuses unknown or not-set-up networks)
+        id: net
+        env:
+          NETWORK: ${{ inputs.network }}
+        run: ./scripts/resolve-network.sh "$NETWORK"  >> "$GITHUB_OUTPUT"
 
       - name: Install kubectl
         uses: azure/setup-kubectl@829323503d1be3d00ca8346e5391ca0b07a9ab0d  # v5.1.0
@@ -22,10 +40,13 @@ jobs:
       - name: Get LKE kubeconfig
         env:
           LINODE_TOKEN: ${{ secrets.LINODE_TOKEN }}
+          LKE_LABEL: ${{ steps.net.outputs.lke_label }}
         run: |
+          set -euo pipefail
           CID=$(curl -s -H "Authorization: Bearer $LINODE_TOKEN" \
             "https://api.linode.com/v4/lke/clusters" | \
-            jq -r '.data[] | select(.label | test("testnet")) | .id' | head -1)
+            jq -r --arg l "$LKE_LABEL" '.data[] | select(.label==$l) | .id' | head -1)
+          [[ -n "$CID" ]] || { echo "::error::LKE cluster ${LKE_LABEL} not found"; exit 1; }
           RAW=$(curl -s -H "Authorization: Bearer $LINODE_TOKEN" \
             "https://api.linode.com/v4/lke/clusters/${CID}/kubeconfig" | \
             jq -r '.kubeconfig')
@@ -35,9 +56,9 @@ jobs:
 
       - name: Verify main node API key
         env:
-          DEPLOY_KEY:      ${{ secrets.TESTNET_DEPLOY_SSH_KEY }}
-          SSH_HOST:     ${{ secrets.TESTNET_DEPLOY_HOST }}
-          SSH_USER:     ${{ secrets.TESTNET_DEPLOY_USER }}
+          DEPLOY_KEY:      ${{ inputs.network == 'testnet' && secrets.TESTNET_DEPLOY_SSH_KEY || inputs.network == 'stagenet' && secrets.STAGENET_DEPLOY_SSH_KEY || inputs.network == 'mainnet' && secrets.MAINNET_DEPLOY_SSH_KEY || '' }}
+          SSH_HOST:     ${{ inputs.network == 'testnet' && secrets.TESTNET_DEPLOY_HOST || inputs.network == 'stagenet' && secrets.STAGENET_DEPLOY_HOST || inputs.network == 'mainnet' && secrets.MAINNET_DEPLOY_HOST || '' }}
+          SSH_USER:     ${{ inputs.network == 'testnet' && secrets.TESTNET_DEPLOY_USER || inputs.network == 'stagenet' && secrets.STAGENET_DEPLOY_USER || inputs.network == 'mainnet' && secrets.MAINNET_DEPLOY_USER || '' }}
           MAIN_API_KEY: ${{ secrets.MAIN_NODE_REST_API_KEY }}
         run: |
           ./scripts/ssh-setup.sh "$SSH_HOST"
