@@ -41,6 +41,8 @@ done
 if NODE_API_KEY=a E2E_BYPASS_KEY=b bash "${SUT}" "${TFVARS}" >/dev/null 2>&1; then fail "missing SELF_IP accepted"; fi
 # AUD-140: Grafana may be framed only by the admin dashboard.
 grep -q 'Content-Security-Policy "frame-ancestors https://testnet-admin.decentralchain.io"' <<<"${out}" || fail "grafana frame-ancestors"
+# ECO-124: the scanner app owns its CSP; Caddy must emit only Grafana's frame-ancestors one.
+[[ "$(grep -c 'Content-Security-Policy' <<<"${out}")" == 1 ]] || fail "scanner CSP must not be set by Caddy"
 # Caddy metrics only on loopback; Grafana's /metrics not served publicly.
 grep -qx 'http://127.0.0.1:2020 {' <<<"${out}" || fail "caddy metrics site missing"
 metrics_block=$(awk '/^http:\/\/127\.0\.0\.1:2020 \{$/,/^\}$/' <<<"${out}")
