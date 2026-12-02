@@ -1,0 +1,10 @@
+[Unit]
+Description=Run dcc-ws-canary.service every 5 minutes (feeds WebsocketUpdateCanaryFailing)
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

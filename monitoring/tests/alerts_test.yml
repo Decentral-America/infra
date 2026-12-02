@@ -704,3 +704,145 @@ tests:
             exp_annotations:
               summary: "Committee member 31RPEK holds 73.42% of the committee weight"
               description: "One current-period committee member holds >= 1/3 of the committee's generating balance for 15 min, so it can block finality alone (>= 2/3: it finalizes alone). Rebalance stake across the generators (Operator decision) and check GET /generators/at/<current period start>."
+
+  # ---- ECO-2103 blind spots: each new alert fires in a fixture and stays quiet when healthy ----
+  # RedisMemoryNearMax: 90% used for 15 min fires; 50% does not.
+  - interval: 1m
+    input_series:
+      - series: 'redis_memory_used_bytes{job="redis"}'
+        values: '241591910x20'
+      - series: 'redis_memory_max_bytes{job="redis"}'
+        values: '268435456x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: RedisMemoryNearMax
+        exp_alerts:
+          - exp_labels:
+              severity: high
+              network: testnet
+              job: redis
+            exp_annotations:
+              summary: "Redis is using 90% of maxmemory"
+              description: "redis_memory_used_bytes is above 80% of redis_memory_max_bytes for 10 min. State keys never expire and the policy is noeviction, so at 100% every SET fails (OOM) and websocket-api serves stale snapshots. Raise --maxmemory (and the container limit) in compose/redis.yml or prune keys; see runbooks/vps-maintenance.md."
+  - interval: 1m
+    input_series:
+      - series: 'redis_memory_used_bytes{job="redis"}'
+        values: '134217728x20'
+      - series: 'redis_memory_max_bytes{job="redis"}'
+        values: '268435456x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: RedisMemoryNearMax
+        exp_alerts: []
+
+  # RedisWritesRejectedOrEvicting: an OOM error counter that grows fires; a flat one does not.
+  - interval: 1m
+    input_series:
+      - series: 'redis_errors_total{job="redis", err="OOM"}'
+        values: '0 0 0 5 9 9 9'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: RedisWritesRejectedOrEvicting
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              network: testnet
+              job: redis
+              err: OOM
+            exp_annotations:
+              summary: "Redis rejected writes (OOM) or evicted keys in the last 10 min"
+              description: "redis_errors_total{err=\"OOM\"} or redis_evicted_keys_total increased: Redis is at maxmemory and state SETs from BPS are failing or keys are being dropped. Free memory or raise maxmemory now."
+  - interval: 1m
+    input_series:
+      - series: 'redis_errors_total{job="redis", err="OOM"}'
+        values: '3x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: RedisWritesRejectedOrEvicting
+        exp_alerts: []
+
+  # BpsRedisPublishErrors: counter rising for >5 min fires; no series (counter not shipped) stays silent.
+  - interval: 1m
+    input_series:
+      - series: 'bps_redis_publish_errors_total{job="bps"}'
+        values: '0+2x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: BpsRedisPublishErrors
+        exp_alerts:
+          - exp_labels:
+              severity: high
+              network: testnet
+              job: bps
+            exp_annotations:
+              summary: "BPS failed 20 Redis SET/PUBLISH calls in 10 min"
+              description: "bps_redis_publish_errors_total is increasing, so the websocket pipeline is dropping updates while BPS itself looks healthy (bps_up=1). Check `docker logs blockchain-postgres-sync-testnet | grep 'Redis'` and Redis memory (RedisMemoryNearMax)."
+  - interval: 1m
+    input_series:
+      - series: 'bps_up{job="bps"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: BpsRedisPublishErrors
+        exp_alerts: []
+
+  # WebsocketUpdateCanaryFailing: last success 20 min old fires; a fresh success does not; no metric fires (absent).
+  - interval: 1m
+    input_series:
+      - series: 'dcc_ws_canary_last_success_timestamp_seconds{job="node"}'
+        values: '60x40'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: WebsocketUpdateCanaryFailing
+        exp_alerts:
+          - exp_labels:
+              severity: high
+              network: testnet
+              job: node
+            exp_annotations:
+              summary: "No websocket update has been received end to end for 15 min"
+              description: "scripts/ws-update-canary.py has not seen an `update` push through wss://testnet-ws.decentralchain.io for over 15 min (or its metric is missing). Check BPS (BpsDown/BpsLagging), Redis, websocket-api and `systemctl status dcc-ws-canary.timer`."
+  - interval: 1m
+    input_series:
+      - series: 'node_textfile_mtime_seconds{job="node"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: WebsocketUpdateCanaryFailing
+        exp_alerts:
+          - exp_labels:
+              severity: high
+              network: testnet
+              job: node
+            exp_annotations:
+              summary: "No websocket update has been received end to end for 15 min"
+              description: "scripts/ws-update-canary.py has not seen an `update` push through wss://testnet-ws.decentralchain.io for over 15 min (or its metric is missing). Check BPS (BpsDown/BpsLagging), Redis, websocket-api and `systemctl status dcc-ws-canary.timer`."
+
+  # HostSwapExhausted: 495 of 495 MiB used fires; 20% free does not.
+  - interval: 1m
+    input_series:
+      - series: 'node_memory_SwapTotal_bytes{job="node"}'
+        values: '519045120x60'
+      - series: 'node_memory_SwapFree_bytes{job="node"}'
+        values: '0x60'
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: HostSwapExhausted
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              network: testnet
+              job: node
+            exp_annotations:
+              summary: "VPS swap is more than 90% used"
+              description: "node_memory_SwapFree_bytes is below 10% of SwapTotal for 30 min. The host is memory-starved and close to OOM kills (HostOomKill). Find the consumers (`docker stats`, `ps aux --sort=-rss | head`) and raise limits or the plan size; see runbooks/vps-maintenance.md."
+  - interval: 1m
+    input_series:
+      - series: 'node_memory_SwapTotal_bytes{job="node"}'
+        values: '519045120x60'
+      - series: 'node_memory_SwapFree_bytes{job="node"}'
+        values: '103809024x60'
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: HostSwapExhausted
+        exp_alerts: []

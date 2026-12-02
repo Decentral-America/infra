@@ -21,6 +21,7 @@ import ssl
 import sys
 import time
 import urllib.request
+from datetime import datetime, timezone
 
 TITLE = "[ALERT] InfraLiveness: testnet liveness, alerting deadman or Flux check failed"
 PREFIX = "[ALERT] InfraLiveness"
@@ -57,7 +58,24 @@ def check_nodes(items):
     return bad
 
 
-def check_flux(kustomizations, pods):
+FLUX_RESTART_WINDOW_S = 6 * 3600  # ECO-2103: a controller restart inside this window fails the check
+
+
+def _recent_restart(cs, now):
+    """Age in seconds of the last container termination if it is inside the window, else None."""
+    fin = ((cs.get("lastState") or {}).get("terminated") or {}).get("finishedAt")
+    if not fin:
+        return None
+    try:
+        t = datetime.fromisoformat(fin.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    age = (now - t).total_seconds()
+    return age if 0 <= age <= FLUX_RESTART_WINDOW_S else None
+
+
+def check_flux(kustomizations, pods, now=None):
+    now = now or datetime.now(timezone.utc)
     bad = []
     for k in kustomizations:
         name = k["metadata"]["name"]
@@ -74,6 +92,10 @@ def check_flux(kustomizations, pods):
         print(f"pod {p['metadata']['name']}: ready={cs.get('ready')} restarts={cs.get('restartCount')}")
         if cs.get("ready") is not True:
             bad.append(f"flux-system pod {p['metadata']['name']} not ready")
+        age = _recent_restart(cs, now)
+        if age is not None:
+            bad.append(f"flux-system pod {p['metadata']['name']} restarted {int(age // 60)} min ago "
+                       f"(restartCount={cs.get('restartCount')}; API-server connection loss?)")
     return bad
 
 
