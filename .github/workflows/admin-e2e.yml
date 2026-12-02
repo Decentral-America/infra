@@ -107,7 +107,7 @@ jobs:
           set -euo pipefail
           case "${{ inputs.suite || 'full' }}" in
             smoke)
-              echo "specs=src/network/node-api.spec.ts src/network/peers.spec.ts src/transactions/transfer.spec.ts src/transactions/exchange.spec.ts" >> "$GITHUB_OUTPUT"
+              echo "specs=src/network/node-api.spec.ts src/network/peers.spec.ts src/network/websocket.spec.ts src/transactions/transfer.spec.ts src/transactions/exchange.spec.ts" >> "$GITHUB_OUTPUT"
               ;;
             full)
               echo "specs=" >> "$GITHUB_OUTPUT"
