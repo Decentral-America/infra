@@ -860,10 +860,10 @@ Cubensis build-time injections exposed through Vite defines:
 |---|---|---|---|---|---|
 | `DecentralChain` | `ci.yml` | push / PR | n/a | `NX_CLOUD_ACCESS_TOKEN`, `CODECOV_TOKEN` | Monorepo CI |
 | `DecentralChain` | `release.yml` | release process | n/a | `NPM_TOKEN` | npm release pipeline |
-| `DecentralChain` | `deploy-exchange.yml` | `exchange/v*.*.*`, manual dispatch | all 3 | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `SENTRY_AUTH_TOKEN` | Build and deploy exchange to Cloudflare Pages |
-| `DecentralChain` | `deploy-scanner.yml` | `scanner/v*.*.*`, manual dispatch | all 3 | `DOCKERHUB_TOKEN`, `DOCKERHUB_USERNAME`, `SENTRY_AUTH_TOKEN`, `INFRA_DEPLOY_ENABLED`, infra `DEPLOY_*`, `GHCR_TOKEN` | Build/push scanner image, then infra deploy |
-| `DecentralChain` | `deploy-data-service.yml` | `data-service/v*.*.*`, manual dispatch | all 3 | `DOCKERHUB_TOKEN`, `DOCKERHUB_USERNAME`, `INFRA_DEPLOY_ENABLED`, infra `DEPLOY_*`, `GHCR_TOKEN` | Build/push data-service image, then infra deploy |
-| `DecentralChain` | `deploy-bps.yml` | `bps/v*.*.*`, manual dispatch | mainnet via tag, stagenet/testnet manually | `DOCKERHUB_TOKEN`, `DOCKERHUB_USERNAME`, `INFRA_DEPLOY_ENABLED`, infra `DEPLOY_*`, `GHCR_TOKEN` | Build/push BPS image, then infra deploy |
+| `DecentralChain` | `deploy-exchange.yml` | `exchange/<network>/v*.*.*`, manual dispatch | all 3 | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `SENTRY_AUTH_TOKEN` | Build and deploy exchange to Cloudflare Pages |
+| `DecentralChain` | `deploy-scanner.yml` | `scanner/<network>/v*.*.*`, manual dispatch | all 3 | `DOCKERHUB_TOKEN`, `DOCKERHUB_USERNAME`, `SENTRY_AUTH_TOKEN`, `INFRA_DEPLOY_ENABLED`, infra `DEPLOY_*`, `GHCR_TOKEN` | Build/push scanner image, then infra deploy |
+| `DecentralChain` | `deploy-data-service.yml` | `data-service/<network>/v*.*.*`, manual dispatch | all 3 | `DOCKERHUB_TOKEN`, `DOCKERHUB_USERNAME`, `INFRA_DEPLOY_ENABLED`, infra `DEPLOY_*`, `GHCR_TOKEN` | Build/push data-service image, then infra deploy |
+| `DecentralChain` | `deploy-bps.yml` | `bps/<network>/v*.*.*`, manual dispatch | all 3 | `DOCKERHUB_TOKEN`, `DOCKERHUB_USERNAME`, `INFRA_DEPLOY_ENABLED`, infra `DEPLOY_*`, `GHCR_TOKEN` | Build/push BPS image, then infra deploy |
 | `DecentralChain` | `deploy-cubensis.yml` | `cubensis/v*.*.*`, manual dispatch | n/a | all `CHROME_*`, `FIREFOX_*`, `EDGE_*` secrets | Publish extension bundles |
 | `DecentralChain` | `publish-blst.yml` | release | n/a | `MAVEN_CENTRAL_*`, `MAVEN_GPG_PRIVATE_KEY`, `MAVEN_GPG_PASSPHRASE`, `MAVEN_GPG_KEY_ID`, `NVD_API_KEY` | Publish JVM package |
 | `DecentralChain` | `publish-curve25519.yml` | release | n/a | same as above | Publish JVM package |
@@ -1033,17 +1033,18 @@ Always prove `stagenet` first, then `testnet`, then `mainnet`.
 ### Tag-based release triggers
 
 ```bash
-git tag exchange/v1.0.0     && git push origin exchange/v1.0.0
-git tag scanner/v1.0.0      && git push origin scanner/v1.0.0
-git tag data-service/v1.0.0 && git push origin data-service/v1.0.0
-git tag bps/v1.0.0          && git push origin bps/v1.0.0
+git tag exchange/testnet/v1.0.0     && git push origin exchange/testnet/v1.0.0
+git tag scanner/testnet/v1.0.0      && git push origin scanner/testnet/v1.0.0
+git tag data-service/testnet/v1.0.0 && git push origin data-service/testnet/v1.0.0
+git tag bps/testnet/v1.0.0          && git push origin bps/testnet/v1.0.0
 git tag cubensis/v1.0.0     && git push origin cubensis/v1.0.0
 ```
 
 Behavior:
 
-- Tag pushes auto-target `mainnet` for Exchange, Scanner, Data Service, and BPS.
-- `stagenet` and `testnet` require manual `workflow_dispatch` for app/service deploy flows.
+- Service tags name their network: `<service>/<network>/vX.Y.Z` (exchange, scanner, data-service,
+  bps, websocket-api, admin-dashboard). A tag without a network is refused; nothing defaults to mainnet.
+- Any network can also be chosen with a manual `workflow_dispatch`.
 - Cubensis publish is version-oriented, not network-oriented.
 
 ### Manual dispatch usage

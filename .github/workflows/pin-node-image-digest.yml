@@ -1,35 +1,43 @@
 # ──────────────────────────────────────────────────────────────────────────────
-# Pin node-scala's testnet K8s image to an exact digest
+# Pin node-scala's K8s and VPS image to an exact digest, per network
 #
-# clusters/testnet/apps/nodes.yaml previously referenced node-scala's floating
-# `:testnet-latest` tag directly. With `imagePullPolicy: Always`, that isn't
-# just "pulled on explicit deploys" -- Kubernetes re-pulls on ANY pod restart
-# (crash, OOM, node drain, maintenance), so an untested build pushed to that
-# tag could silently reach the gen-0/gen-1/val-0 swarm without anyone
-# deliberately deploying it.
+# A floating tag in clusters/<network>/apps/nodes.yaml is not just "pulled on
+# explicit deploys": with `imagePullPolicy: Always`, Kubernetes re-pulls on ANY
+# pod restart (crash, OOM, node drain, maintenance), so an untested build pushed
+# to that tag could silently reach the swarm without anyone deliberately
+# deploying it.
 #
-# This workflow resolves whatever `:testnet-latest` (or another tag/digest you
-# pass) currently points to, pins clusters/testnet/apps/nodes.yaml to that
-# exact digest, and opens a PR -- so promoting a build to the testnet swarm is
-# always a deliberate, reviewed action instead of an implicit background
-# mutation. Run it after a node-scala build you've actually validated.
+# This workflow resolves a tag or digest, pins clusters/<network>/apps/nodes.yaml
+# and node-config/<network>/vps-image.env to that exact digest, and opens a PR --
+# so promoting a build is always a deliberate, reviewed action. testnet defaults
+# to `testnet-latest`; stagenet and mainnet require an explicit image_ref.
 # ──────────────────────────────────────────────────────────────────────────────
-name: Pin node-scala Testnet Image Digest
+name: Pin node-scala Image Digest
 
 on:
   workflow_call:
     inputs:
+      network:
+        description: 'Target network'
+        required: true
+        type: string
       image_ref:
-        description: 'Tag or digest to resolve and pin'
+        description: 'Tag or sha256: digest to resolve and pin (empty: testnet-latest on testnet only)'
         required: false
-        default: 'testnet-latest'
+        default: ''
         type: string
   workflow_dispatch:
     inputs:
+      network:
+        description: 'Target network'
+        required: true
+        default: 'testnet'
+        type: choice
+        options: [testnet, stagenet, mainnet]
       image_ref:
-        description: 'Tag or digest to resolve and pin (default: testnet-latest)'
+        description: 'Tag or sha256: digest to pin (empty: testnet-latest on testnet only)'
         required: false
-        default: 'testnet-latest'
+        default: ''
 
 permissions:
   contents: write
@@ -37,7 +45,7 @@ permissions:
   packages: write
 
 concurrency:
-  group: pin-node-image-digest
+  group: pin-node-image-digest-${{ inputs.network }}
   cancel-in-progress: false
 
 env:
@@ -52,9 +60,15 @@ jobs:
         with:
           persist-credentials: true
 
+      - name: Resolve network (refuses unknown or not-set-up networks)
+        id: net
+        env:
+          NETWORK: ${{ inputs.network }}
+        run: ./scripts/resolve-network.sh "$NETWORK" 'node-config/{net}/vps-image.env' 'clusters/{net}/apps/nodes.yaml' >> "$GITHUB_OUTPUT"
+
       - uses: regclient/actions/regctl-installer@1b705e32d40851370799ea5814e83d0a5f6a70dc  # v0.1.0
 
-      # The package is public, so reads need no credential; the testnet-pinned-* tag push below
+      # The package is public, so reads need no credential; the <network>-pinned-* tag push below
       # writes to it. That uses this run's GITHUB_TOKEN (packages: write above), which works once
       # the node-scala package grants this repo write access (package settings, Manage Actions
       # access). No long-lived PAT is involved.
@@ -66,33 +80,45 @@ jobs:
 
       - name: Resolve digest
         id: resolve
+        env:
+          INPUT_REF: ${{ inputs.image_ref }}
+          DEFAULT_REF: ${{ steps.net.outputs.default_image_ref }}
         run: |
           set -euo pipefail
-          REF="${{ inputs.image_ref }}"
-          DIGEST=$(regctl manifest digest "${{ env.IMAGE_NAME }}:${REF}")
-          echo "Resolved ${{ env.IMAGE_NAME }}:${REF} -> ${DIGEST}"
+          REF="${INPUT_REF:-$DEFAULT_REF}"
+          [[ -n "$REF" ]] || { echo "::error::image_ref is required for this network"; exit 1; }
+          [[ "$REF" =~ ^(sha256:[0-9a-f]{64}|[A-Za-z0-9_][A-Za-z0-9._-]*)$ ]] || { echo "::error::invalid image_ref"; exit 1; }
+          SEP=:; [[ "$REF" == sha256:* ]] && SEP=@
+          DIGEST=$(regctl manifest digest "${IMAGE_NAME}${SEP}${REF}")
+          echo "Resolved ${IMAGE_NAME}${SEP}${REF} -> ${DIGEST}"
           echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
           echo "ref=${REF}" >> "$GITHUB_OUTPUT"
 
-      # Give the pinned digest a permanent tag. Its only other tag is the floating testnet-latest:
+      # Give the pinned digest a permanent tag. Its only other tag may be a floating one:
       # once the next build moves that, the digest is untagged and ghcr-cleanup.yml's
       # delete-untagged removes it, and with imagePullPolicy: Always every restart of a pinned
       # pod would then fail to pull. That is how every earlier pin (0346f624, e2806d3c, 9283525c,
-      # the 72h soak image) was already deleted. ghcr-cleanup.yml excludes testnet-pinned-*.
-      - name: Tag the pinned digest testnet-pinned-<revision>
+      # the 72h soak image) was already deleted. ghcr-cleanup.yml excludes <network>-pinned-*.
+      - name: Tag the pinned digest <network>-pinned-<revision>
+        env:
+          NETWORK: ${{ steps.net.outputs.network }}
         run: |
           set -euo pipefail
           SRC="${{ env.IMAGE_NAME }}@${{ steps.resolve.outputs.digest }}"
           REV=$(regctl image config "$SRC" --platform linux/amd64 --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')
           [ -n "$REV" ] || { echo "::error::$SRC has no org.opencontainers.image.revision label"; exit 1; }
-          regctl image copy "$SRC" "${{ env.IMAGE_NAME }}:testnet-pinned-${REV:0:7}"
-          echo "Tagged $SRC as testnet-pinned-${REV:0:7}"
+          regctl image copy "$SRC" "${IMAGE_NAME}:${NETWORK}-pinned-${REV:0:7}"
+          echo "Tagged $SRC as ${NETWORK}-pinned-${REV:0:7}"
 
       - name: Update nodes.yaml
         id: update
+        env:
+          NETWORK: ${{ steps.net.outputs.network }}
+          CLUSTER_DIR: ${{ steps.net.outputs.cluster_dir }}
+          NODE_CONFIG_DIR: ${{ steps.net.outputs.node_config_dir }}
         run: |
           set -euo pipefail
-          FILE=clusters/testnet/apps/nodes.yaml
+          FILE="${CLUSTER_DIR}/apps/nodes.yaml"
           NEW="${{ env.IMAGE_NAME }}@${{ steps.resolve.outputs.digest }}"
           if grep -qF "$NEW" "$FILE"; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
@@ -107,9 +133,9 @@ jobs:
           # scripts/check-digest-parity.sh fails any PR where they differ.
           # This only changes the pin; the VPS picks it up on the next
           # update-node-image.yml / deploy-node-config.yml run.
-          VPS_ENV=node-config/testnet/vps-image.env
+          VPS_ENV="${NODE_CONFIG_DIR}/vps-image.env"
           sed -i -E "s#^NODE_SCALA_IMAGE=.*#NODE_SCALA_IMAGE=${NEW} \# pinned by pin-node-image-digest.yml from ${{ steps.resolve.outputs.ref }}#" "$VPS_ENV"
-          ./scripts/check-digest-parity.sh
+          ./scripts/check-digest-parity.sh "$NETWORK"
           echo "changed=true" >> "$GITHUB_OUTPUT"
 
       - name: Open PR
@@ -118,17 +144,20 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DIGEST: ${{ steps.resolve.outputs.digest }}
           REF: ${{ steps.resolve.outputs.ref }}
+          NETWORK: ${{ steps.net.outputs.network }}
+          CLUSTER_DIR: ${{ steps.net.outputs.cluster_dir }}
+          NODE_CONFIG_DIR: ${{ steps.net.outputs.node_config_dir }}
         run: |
           set -euo pipefail
-          BRANCH="pin-node-image-$(date -u +%Y%m%d%H%M%S)"
+          BRANCH="pin-node-image-${NETWORK}-$(date -u +%Y%m%d%H%M%S)"
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git checkout -b "$BRANCH"
-          git add clusters/testnet/apps/nodes.yaml node-config/testnet/vps-image.env
-          git commit -m "chore: pin node-scala testnet image to ${DIGEST}" \
+          git add "${CLUSTER_DIR}/apps/nodes.yaml" "${NODE_CONFIG_DIR}/vps-image.env"
+          git commit -m "chore: pin node-scala ${NETWORK} image to ${DIGEST}" \
             -m "Resolved from ${{ env.IMAGE_NAME }}:${REF} by pin-node-image-digest.yml."
           git push origin "$BRANCH"
-          BODY="Resolved \`${{ env.IMAGE_NAME }}:${REF}\` -> \`${DIGEST}\` and pinned clusters/testnet/apps/nodes.yaml plus node-config/testnet/vps-image.env to it."$'\n\n'"Review the actual node-scala build/commit behind this digest before merging -- merging this PR is what promotes it to the gen-0/gen-1/val-0 swarm on their next restart, and to the VPS main node on its next update-node-image.yml run."
-          gh pr create --title "chore: pin node-scala testnet image to ${DIGEST}" \
+          BODY="Resolved \`${IMAGE_NAME} ${REF}\` -> \`${DIGEST}\` and pinned ${CLUSTER_DIR}/apps/nodes.yaml plus ${NODE_CONFIG_DIR}/vps-image.env to it."$'\n\n'"Review the actual node-scala build/commit behind this digest before merging -- merging this PR is what promotes it to the ${NETWORK} swarm on its next restart, and to the VPS main node on its next update-node-image.yml run."
+          gh pr create --title "chore: pin node-scala ${NETWORK} image to ${DIGEST}" \
             --body "$BODY" \
             --base main --head "$BRANCH"

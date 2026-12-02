@@ -1,55 +1,77 @@
 name: Deploy Node Config to VPS
-# Installs node-config/testnet/dcc.conf on the VPS (backup + diff printed) and restarts the main
-# node on the image pinned in node-config/testnet/vps-image.env, through scripts/node-up.sh
+# Installs node-config/<network>/dcc.conf on the VPS (backup + diff printed) and restarts the main
+# node on the image pinned in node-config/<network>/vps-image.env, through scripts/node-up.sh
 # (fails closed: green only if healthy on the pinned digest with an advancing height).
 on:
   workflow_call:
-  workflow_dispatch: {}
+    inputs:
+      network:
+        description: 'Target network'
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      network:
+        description: 'Target network'
+        required: true
+        default: 'testnet'
+        type: choice
+        options: [testnet, stagenet, mainnet]
 permissions:
   contents: read
 concurrency:
-  group: main-node-deploy
+  group: main-node-deploy-${{ inputs.network }}
   cancel-in-progress: false
 jobs:
   deploy:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    environment: testnet
+    environment: ${{ inputs.network }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
 
+      - name: Resolve network (refuses unknown or not-set-up networks)
+        id: net
+        env:
+          NETWORK: ${{ inputs.network }}
+        run: ./scripts/resolve-network.sh "$NETWORK" --deploy 'node-config/{net}/vps-image.env' 'node-config/{net}/dcc.conf' >> "$GITHUB_OUTPUT"
+
       - name: Read pinned VPS image digest
         id: image
+        env:
+          NODE_CONFIG_DIR: ${{ steps.net.outputs.node_config_dir }}
         run: |
           set -euo pipefail
           # shellcheck disable=SC1091
-          source node-config/testnet/vps-image.env
+          source "${NODE_CONFIG_DIR}/vps-image.env"
           [[ "${NODE_SCALA_IMAGE}" =~ @sha256:[0-9a-f]{64}$ ]] || { echo "::error::vps-image.env must pin a digest"; exit 1; }
           echo "image=${NODE_SCALA_IMAGE}" >> "$GITHUB_OUTPUT"
 
       - name: Set up SSH (pinned host key)
         env:
-          DEPLOY_KEY: ${{ secrets.TESTNET_DEPLOY_SSH_KEY }}
-          SSH_HOST:   ${{ secrets.TESTNET_DEPLOY_HOST }}
+          DEPLOY_KEY: ${{ inputs.network == 'testnet' && secrets.TESTNET_DEPLOY_SSH_KEY || inputs.network == 'stagenet' && secrets.STAGENET_DEPLOY_SSH_KEY || inputs.network == 'mainnet' && secrets.MAINNET_DEPLOY_SSH_KEY || '' }}
+          SSH_HOST:   ${{ inputs.network == 'testnet' && secrets.TESTNET_DEPLOY_HOST || inputs.network == 'stagenet' && secrets.STAGENET_DEPLOY_HOST || inputs.network == 'mainnet' && secrets.MAINNET_DEPLOY_HOST || '' }}
         run: ./scripts/ssh-setup.sh "$SSH_HOST"
 
       - name: Install dcc.conf and restart the node
         env:
-          SSH_HOST:   ${{ secrets.TESTNET_DEPLOY_HOST }}
-          SSH_USER:   ${{ secrets.TESTNET_DEPLOY_USER }}
+          SSH_HOST:   ${{ inputs.network == 'testnet' && secrets.TESTNET_DEPLOY_HOST || inputs.network == 'stagenet' && secrets.STAGENET_DEPLOY_HOST || inputs.network == 'mainnet' && secrets.MAINNET_DEPLOY_HOST || '' }}
+          SSH_USER:   ${{ inputs.network == 'testnet' && secrets.TESTNET_DEPLOY_USER || inputs.network == 'stagenet' && secrets.STAGENET_DEPLOY_USER || inputs.network == 'mainnet' && secrets.MAINNET_DEPLOY_USER || '' }}
           NODE_IMAGE: ${{ steps.image.outputs.image }}
+          NETWORK:    ${{ steps.net.outputs.network }}
+          NODE_CONFIG_DIR: ${{ steps.net.outputs.node_config_dir }}
         run: |
           set -euo pipefail
-          scp node-config/testnet/dcc.conf scripts/node-up.sh "${SSH_USER}@${SSH_HOST}:/tmp/"
+          scp "${NODE_CONFIG_DIR}/dcc.conf" scripts/node-up.sh "${SSH_USER}@${SSH_HOST}:/tmp/"
           scp compose/node-scala.yml "${SSH_USER}@${SSH_HOST}:/opt/dcc/compose/node-scala.yml"
-          # shellcheck disable=SC2029  # NODE_IMAGE is expanded locally on purpose
+          # shellcheck disable=SC2029  # NODE_IMAGE and NETWORK are expanded locally on purpose
           ssh "${SSH_USER}@${SSH_HOST}" "set -euo pipefail
-            CONF=/opt/dcc/config/node-testnet/dcc.conf
+            CONF=/opt/dcc/config/node-${NETWORK}/dcc.conf
             sudo cp \"\$CONF\" \"\$CONF.prev\"
             sudo install -m 0644 -o root -g root /tmp/dcc.conf \"\$CONF\"
             rm -f /tmp/dcc.conf
             echo '=== dcc.conf diff (previous -> new) ==='
             sudo diff -u \"\$CONF.prev\" \"\$CONF\" || true
-            bash /tmp/node-up.sh '${NODE_IMAGE}' testnet; rc=\$?; rm -f /tmp/node-up.sh; exit \$rc"
+            bash /tmp/node-up.sh '${NODE_IMAGE}' '${NETWORK}'; rc=\$?; rm -f /tmp/node-up.sh; exit \$rc"

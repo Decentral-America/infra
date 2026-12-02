@@ -845,13 +845,13 @@ and how to verify each service after deploy.
 
 | Workflow | Tag trigger | Default network | Target | Required secrets |
 |----------|------------|-----------------|--------|-----------------|
-| `deploy-exchange.yml` | `exchange/v*.*.*` | mainnet | Cloudflare Pages | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `SENTRY_AUTH_TOKEN` |
-| `deploy-scanner.yml` | `scanner/v*.*.*` | mainnet | GHCR image → SSH docker pull | `GHCR_TOKEN` (via infra), `SENTRY_AUTH_TOKEN` |
-| `deploy-data-service.yml` | `data-service/v*.*.*` | mainnet | GHCR image → SSH docker pull | `GHCR_TOKEN` (via infra) |
-| `deploy-bps.yml` | `bps/v*.*.*` | mainnet | GHCR image → SSH docker pull | `GHCR_TOKEN` (via infra) |
+| `deploy-exchange.yml` | `exchange/<network>/v*.*.*` | none (named by the tag) | Cloudflare Pages | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `SENTRY_AUTH_TOKEN` |
+| `deploy-scanner.yml` | `scanner/<network>/v*.*.*` | none (named by the tag) | GHCR image → SSH docker pull | `GHCR_TOKEN` (via infra), `SENTRY_AUTH_TOKEN` |
+| `deploy-data-service.yml` | `data-service/<network>/v*.*.*` | none (named by the tag) | GHCR image → SSH docker pull | `GHCR_TOKEN` (via infra) |
+| `deploy-bps.yml` | `bps/<network>/v*.*.*` | none (named by the tag) | GHCR image → SSH docker pull | `GHCR_TOKEN` (via infra) |
 | `deploy-cubensis.yml` | `cubensis/v*.*.*` | — | Chrome / Firefox / Edge stores | All `CHROME_*`, `FIREFOX_*`, `EDGE_*` secrets |
 
-Tag-based workflows target **mainnet** automatically. Any network can be targeted
+Service deploy tags name their network; a tag without one is refused. Any network can be targeted
 at any time via **Actions → workflow → Run workflow** (manual `workflow_dispatch`).
 
 ---
@@ -859,11 +859,11 @@ at any time via **Actions → workflow → Run workflow** (manual `workflow_disp
 ### Tag naming convention
 
 ```bash
-# Format: <product>/v<MAJOR>.<MINOR>.<PATCH>
-git tag exchange/v1.0.0     && git push origin exchange/v1.0.0
-git tag scanner/v1.0.0      && git push origin scanner/v1.0.0
-git tag data-service/v1.0.0 && git push origin data-service/v1.0.0
-git tag bps/v1.0.0          && git push origin bps/v1.0.0
+# Format: <service>/<network>/v<MAJOR>.<MINOR>.<PATCH> (cubensis: cubensis/v<...>)
+git tag exchange/testnet/v1.0.0     && git push origin exchange/testnet/v1.0.0
+git tag scanner/testnet/v1.0.0      && git push origin scanner/testnet/v1.0.0
+git tag data-service/testnet/v1.0.0 && git push origin data-service/testnet/v1.0.0
+git tag bps/testnet/v1.0.0          && git push origin bps/testnet/v1.0.0
 git tag cubensis/v1.0.0     && git push origin cubensis/v1.0.0
 ```
 
@@ -1093,7 +1093,7 @@ Written once at server provision time by `bootstrap.sh` via Linode StackScript U
 | 4 | Set `CLOUDFLARE_ACCOUNT_ID` | GitHub org secret |
 | 5 | Set `SENTRY_AUTH_TOKEN` | GitHub org secret |
 | 6 | Create CF Pages projects (one-time — see [setup step 5](#5--create-cloudflare-pages-projects-one-time)) | `npx wrangler pages project create` |
-| 7 | Push `exchange/v1.0.0` tag | git |
+| 7 | Push `exchange/mainnet/v1.0.0` tag | git |
 
 #### Minimum to get Scanner / Data Service / BPS live (requires server)
 
@@ -1109,7 +1109,7 @@ Written once at server provision time by `bootstrap.sh` via Linode StackScript U
 | 8 | Create `dcc-scanner` project in Sentry | sentry.io |
 | 9 | Fill `VITE_SENTRY_DSN` in `apps/scanner/.env.production` | commit to repo |
 | 10 | Set `SENTRY_AUTH_TOKEN` | GitHub org secret |
-| 11 | Push `scanner/v1.0.0` tag | git |
+| 11 | Push `scanner/mainnet/v1.0.0` tag | git |
 
 ---
 
@@ -1121,7 +1121,7 @@ Written once at server provision time by `bootstrap.sh` via Linode StackScript U
 # 2. Ensure CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID org secrets are set
 # 3. Ensure SENTRY_AUTH_TOKEN org secret is set (source map uploads)
 # 4. Tag and push — CI builds and deploys to mainnet automatically:
-git tag exchange/v1.2.3 && git push origin exchange/v1.2.3
+git tag exchange/mainnet/v1.2.3 && git push origin exchange/mainnet/v1.2.3
 
 # Deploy to stagenet without a tag (manual dispatch):
 gh workflow run deploy-exchange.yml --field network=stagenet
@@ -1151,7 +1151,7 @@ curl -sI https://stagenet.decentral.exchange | grep -E "HTTP|CF-Ray"
 #   - SENTRY_AUTH_TOKEN org secret set
 #   - VITE_SENTRY_DSN committed in apps/scanner/.env.production
 
-git tag scanner/v1.2.3 && git push origin scanner/v1.2.3
+git tag scanner/mainnet/v1.2.3 && git push origin scanner/mainnet/v1.2.3
 
 # Manual deploy to testnet:
 gh workflow run deploy-scanner.yml --field network=testnet
@@ -1175,7 +1175,7 @@ curl -sI https://scanner.decentralchain.io/ | grep HTTP
 ### Data Service deploy (Docker → Linode)
 
 ```bash
-git tag data-service/v1.2.3 && git push origin data-service/v1.2.3
+git tag data-service/mainnet/v1.2.3 && git push origin data-service/mainnet/v1.2.3
 
 # Verify after deploy:
 curl -s "https://data-service.decentralchain.io/v0/assets?ids[]=DCC" | jq .data[0].id
@@ -1187,7 +1187,7 @@ curl -s "https://data-service.decentralchain.io/v0/assets?ids[]=DCC" | jq .data[
 ### blockchain-postgres-sync deploy (Docker → Linode)
 
 ```bash
-git tag bps/v1.2.3 && git push origin bps/v1.2.3
+git tag bps/mainnet/v1.2.3 && git push origin bps/mainnet/v1.2.3
 
 # Verify on the server after deploy:
 # SSH to the Linode and check that the sync daemon is progressing:
