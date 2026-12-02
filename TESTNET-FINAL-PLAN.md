@@ -43,14 +43,16 @@ settings (⛔ Operator). Until that deploy, the live main node still runs `quoru
 ### ECO-22 — 72h soak and Phase 9 sign-off tag
 Blocked by ECO-42, 49, 51, 63, 66, 73, 76, 97, 99. Freeze, sample with `scripts/soak-sample.sh`, write
 `SOAK-YYYY-MM-DD.md`, cut `testnet-final-YYYY-MM-DD` with a Release (node digest currently
-`sha256:e00bb982…` v1.8.1, `node-config/testnet/vps-image.env`), protect digests from ghcr-cleanup.
+`sha256:913d1d03…` v1.8.3, `node-config/testnet/vps-image.env` and 3x `clusters/testnet/apps/nodes.yaml`; `scripts/check-digest-parity.sh` enforces that they match), protect digests from ghcr-cleanup.
+**Finality criterion (ECO-2105, stricter bar):** max finalized-height lag over the whole window must be **at most 10 blocks** (`max_over_time(dcc_finality_lag[72h]) <= 10`; normal is about 3, the finality-lag alert in `monitoring/alerts.yml` fires above 20). The earlier "under 2 periods (200 blocks)" bar in Task 6.6 Step 2 and in the old ECO-22 text no longer applies.
+**Soak history:** the 2026-10-12 to 2026-10-15 soak (SOAK-2026-10-12.md) passed, but on node-scala `9283525c…`, so it does not count for the current digest (waiver revoked 2026-10-24). Failed or aborted soak attempts after the revocation: record each here with date, digest, run or alert id and cause (not in the repo; the open alert issues #244, #286, #289, #313-#316, #320, #321 and #327 block a clean soak).
 
 ### ECO-42 — Close out the HotStuff equivocation drill
 Tick Task 6.5 Steps 1-5 with Step 4 rewritten to the real evidence path (`finalizationVoting.hotstuffConflicts`
 in block 56354, `/generators/at` conflictHeight, `/node/status` hotStuffEquivocationsTotal, `EQUIVOCATION
 DETECTED` logs); node-scala docs PR; #208 closure evidence; `scripts/check-digest-parity.sh` output;
 `DRILL_OFFENDER_SEED` removed from `secrets/testnet.env` on 2026-11-01, after the ECO-49 re-drill (below).
-**2026-11-01:** #208 was closed by hand on 2026-10-13, so the pipeline was re-tested: the promtool fire/resolve fixtures pass (`monitoring/tests/alerts_test.yml`, HotStuffEquivocationDetected), and the live pipeline's test alert (infra #295) opened and was auto-closed by `github-actions[bot]` within seconds of resolving. `scripts/check-digest-parity.sh` 2026-11-01: all four testnet nodes pin `sha256:e00bb982…` (v1.8.1).
+**2026-11-01:** #208 was closed by hand on 2026-10-13, so the pipeline was re-tested: the promtool fire/resolve fixtures pass (`monitoring/tests/alerts_test.yml`, HotStuffEquivocationDetected), and the live pipeline's test alert (infra #295) opened and was auto-closed by `github-actions[bot]` within seconds of resolving. `scripts/check-digest-parity.sh` 2026-11-01: all four testnet nodes pinned `sha256:e00bb982…` (v1.8.1) on that date; since the 2026-11-01 rollout all four pin `sha256:913d1d03…` (v1.8.3).
 
 ### ECO-49 — Forfeit the deposit of HotStuff equivocators
 **DONE 2026-11-01.** Lock-release spec and supply-accounting fix (node-scala #92), genesis-replay-check passed
@@ -754,7 +756,7 @@ curl -s http://127.0.0.1:6886/matcher | jq          # matcher public key; must e
 > **Closure (2026-10-18):** DONE for image 9283525c (SOAK-2026-10-12.md); the later images run under the 2026-10-18 waiver (Phase 9)
 
 - [x] **Step 1:** Start the clock after Task 3.1 passes with all four on `0346f624`. Log every 6h: height, finalized height, `InvalidStateHash` count (all four), committee size, canary success rate (`gh run list --workflow canary-transaction.yml --limit 24`), any alert fired.
-- [x] **Step 2:** Pass criteria: zero `InvalidStateHash`; finalized-height lag max recorded and < 2 periods; canary ≥ 95% success; all drills (6.2, 6.4) inside the window; no pod restarts other than deliberate.
+- [x] **Step 2:** Pass criteria: zero `InvalidStateHash`; finalized-height lag max recorded and at most 10 blocks (ECO-2105; was < 2 periods); canary ≥ 95% success; all drills (6.2, 6.4) inside the window; no pod restarts other than deliberate.
 - [x] **Step 3:** Write `$INFRA/SOAK-2026-XX-XX.md` from the Soak Log; link from `RUNBOOK-t0-soak-and-t2-audit.md`. (Correction: this does **not** start the 60-day mainnet T0 clock. The runbook's Step 1 says testnet soaks don't count.)
 
 **Result: PASS**, see [SOAK-2026-10-12.md](SOAK-2026-10-12.md). 72h, 2026-10-12T04:15:35Z → 2026-10-15T04:15:35Z, on node-scala `sha256:9283525c…` throughout. Results: 0 InvalidStateHash; max finality lag 4 (Prometheus, full window); canary 301/301; drills 6.2, 6.4 and 6.5 inside the window; no unplanned restarts. Sign-off tag `testnet-final-2026-10-14`.
@@ -1043,7 +1045,7 @@ Already done but unticked above: #174 merged via #175; `GRAFANA_ADMIN_PASSWORD` 
 - [ ] Stale docs: RELAUNCH:47 (old IP), §5.1 (`b0d559cf`), link to the plan outside the repo; reference doc :50, :109, :390; TOPOLOGY balances; "Newark" naming (it's Dallas now); HotStuff `round-timeout` tuned for Frankfurt→Newark RTT; nodes.yaml "crons kept as safety net".
 - [ ] Root repo: commit Task 1.1 Step 1. The only remote is `upstream-waves`, so this plan has no off-machine copy and a stray push goes to Waves. KEEWEB_BACKUP.md: inline private key (119-133), duplicate entry 27, pending deletions, missing entries (new Linode root pw/IP/instance, `DCC_CANARY_SEED`, etc.).
 - [ ] CI: drift-detect hasn't run since its exit-code fix (cron 10-05 06:00Z); admin-e2e last ran 09-21 during the outage (#142); matcher #26 failing suite never re-run since the sbt-2 path fix; DecentralChain Renovate stalled since 07-19 (config warnings); matcher Renovate blind to Scala deps; DecentralChain service images predate the 09-30 bump; private-minute headroom 87% in September.
-- [ ] Sign-off tag: infra has 0 tags. Tag `testnet-final-YYYYMMDD` in infra on the commit pinning the current node digest (corrected 2026-10-31: was `0346f624`; now node-scala v1.8.1 `sha256:e00bb9824dfb6c9c2aed368cf2d9cc67ceeb3183d8d84cf24ea31fdbe5332276` in `node-config/testnet/vps-image.env` and 3x `clusters/testnet/apps/nodes.yaml`) (with a Release listing all digests + genesis + SOAK), and exclude it from `ghcr-cleanup` (keeps 10).
+- [ ] Sign-off tag: infra has 0 tags. Tag `testnet-final-YYYYMMDD` in infra on the commit pinning the current node digest (corrected 2026-10-31: was `0346f624`; now node-scala v1.8.3 `sha256:913d1d0337c64e51ab6868ab5307a72fd69d562c3562a52ed6ff88a575459657` (was v1.8.1 `e00bb982…`) in `node-config/testnet/vps-image.env` and 3x `clusters/testnet/apps/nodes.yaml`) (with a Release listing all digests + genesis + SOAK), and exclude it from `ghcr-cleanup` (keeps 10).
 - [ ] gen-2 scaffolding missing everywhere: `lke.tf` ports 6863-6865, `host-endpoints.yaml`, ConfigMap/STS/PDB/secret, exporter list, `LkeGeneratorsDown` hard-codes 3, diagnostics loops. It fits (2062Mi free, needs 1280Mi).
 - [ ] Not gating: crypto 2.0.8 release, 5 `CHROME_*` secrets, status page, SBOM/version manifest, production decision before the 2026-12-30 image expiry.
 
