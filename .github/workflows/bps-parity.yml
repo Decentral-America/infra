@@ -1,0 +1,63 @@
+name: BPS Parity
+
+# Compares the BPS index with the node, block id and transaction count per height
+# (ECO-2121: the script was only ever run by hand). It runs
+# apps/blockchain-postgres-sync/scripts/verify_chain_parity.py from DecentralChain main
+# on the testnet main VPS, which has both the node REST API and the BPS database.
+# Exit 0 = full parity, 1 = mismatch, 2 = could not run.
+
+on:
+  schedule:
+    - cron: '41 3 * * 1' # weekly, Monday
+  workflow_dispatch:
+    inputs:
+      from_height:
+        description: 'First height to compare'
+        required: false
+        default: '1'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bps-parity
+  cancel-in-progress: false
+
+jobs:
+  parity:
+    name: BPS vs node (testnet)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: testnet
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Fetch the parity script from DecentralChain main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Decentral-America/DecentralChain
+          ref: main
+          path: dcc
+          sparse-checkout: apps/blockchain-postgres-sync/scripts
+          persist-credentials: false
+
+      - name: Run the parity check on the VPS
+        env:
+          DEPLOY_KEY: ${{ secrets.TESTNET_DEPLOY_SSH_KEY }}
+          SSH_HOST: ${{ secrets.TESTNET_DEPLOY_HOST }}
+          SSH_USER: ${{ secrets.TESTNET_DEPLOY_USER }}
+          FROM_HEIGHT: ${{ inputs.from_height || '1' }}
+        run: |
+          set -euo pipefail
+          if ! [[ "${FROM_HEIGHT}" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::from_height must be a positive whole number"
+            exit 1
+          fi
+          ./scripts/ssh-setup.sh "$SSH_HOST"
+          # shellcheck disable=SC2029 # FROM_HEIGHT is validated above and must expand here
+          ssh "${SSH_USER}@${SSH_HOST}" \
+            "python3 - --node http://127.0.0.1:6869 --db bps_testnet --from ${FROM_HEIGHT}" \
+            < dcc/apps/blockchain-postgres-sync/scripts/verify_chain_parity.py
