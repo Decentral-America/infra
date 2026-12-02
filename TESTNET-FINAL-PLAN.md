@@ -45,7 +45,7 @@ Blocked by ECO-42, 49, 51, 63, 66, 73, 76, 97, 99. Freeze, sample with `scripts/
 `SOAK-YYYY-MM-DD.md`, cut `testnet-final-YYYY-MM-DD` with a Release (node digest currently
 `sha256:913d1d03…` v1.8.3, `node-config/testnet/vps-image.env` and 3x `clusters/testnet/apps/nodes.yaml`; `scripts/check-digest-parity.sh` enforces that they match), protect digests from ghcr-cleanup.
 **Finality criterion (ECO-2105, stricter bar):** max finalized-height lag over the whole window must be **at most 10 blocks** (`max_over_time(dcc_finality_lag[72h]) <= 10`; normal is about 3, the finality-lag alert in `monitoring/alerts.yml` fires above 20). The earlier "under 2 periods (200 blocks)" bar in Task 6.6 Step 2 and in the old ECO-22 text no longer applies.
-**Soak history:** the 2026-10-12 to 2026-10-15 soak (SOAK-2026-10-12.md) passed, but on node-scala `9283525c…`, so it does not count for the current digest (waiver revoked 2026-10-24). Failed or aborted soak attempts after the revocation: record each here with date, digest, run or alert id and cause (not in the repo; the open alert issues #244, #286, #289, #313-#316, #320, #321 and #327 block a clean soak).
+**Soak history:** the 2026-10-12 to 2026-10-15 soak (SOAK-2026-10-12.md) passed, but on node-scala `9283525c…`, so it does not count for the current digest (waiver revoked 2026-10-24). Failed or aborted soak attempts after the revocation: re-soaks failed on 2026-10-28 and 2026-11-02 (Jira ECO-22; per-run digest and cause are not recorded in this repo). Open alert issues block a clean soak (ECO-2102).
 
 ### ECO-42 — Close out the HotStuff equivocation drill
 Tick Task 6.5 Steps 1-5 with Step 4 rewritten to the real evidence path (`finalizationVoting.hotstuffConflicts`
