@@ -6,6 +6,9 @@
 # packages inside the image that upstream has not re-released with fixes yet, or that our scripts never load.
 # Our images (node, matcher, caddy-ratelimit, scanner, admin, data-service, bps, websocket) take NO entries.
 # Each bump PR re-scans; an ID is removed as soon as a fixed image exists. Review no later than 2026-11-11.
+# prom/alertmanager (v0.34.2) and oliver006/redis_exporter (v1.96.0), both deployed, carry no entries (ECO-2104).
+# Open on 2026-12-02, deliberately NOT waived: alertmanager CVE-2026-78661; redis_exporter CVE-2026-107494,
+# CVE-2026-124709, CVE-2026-140044 (no newer upstream tag scanned clean either: v0.35.1, v1.99.0).
 # Usage: trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --ignorefile .trivyignore.thirdparty <ref>
 
 # grafana/grafana 13.2.5
@@ -23,13 +26,6 @@ CVE-2026-114613
 CVE-2026-97687
 CVE-2026-97689
 GHSA-6v7p-g79w-8964
-
-# prom/alertmanager v0.34.1 (latest upstream)
-CVE-2026-111943
-CVE-2026-78667
-CVE-2026-78669
-CVE-2026-84445
-CVE-2026-97031
 
 # prom/node-exporter v1.12.1 (latest upstream)
 CVE-2026-111943
@@ -72,9 +68,3 @@ CVE-2026-109383
 CVE-2026-109869
 CVE-2026-19534
 CVE-2026-87018
-
-# oliver006/redis_exporter v1.92.1 (not in the monitoring deploy)
-CVE-2026-111943
-CVE-2026-78667
-CVE-2026-78669
-CVE-2026-97031
