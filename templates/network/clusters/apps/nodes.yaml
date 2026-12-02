@@ -1,0 +1,1212 @@
+# ──────────────────────────────────────────────────────────────────────────────
+# DCC testnet peer-node manifests
+#
+# Three node-scala instances on the Frankfurt LKE cluster:
+#   dcc-gen-0   generator  P2P :6863   JVM -Xmx768m
+#   dcc-gen-1   generator  P2P :6864   JVM -Xmx640m
+#   dcc-val-0   validator  P2P :6865   JVM -Xmx768m
+#
+# Design decisions:
+#   - hostNetwork: true  — pods bind P2P ports directly to node IP, no NAT
+#   - secrets as volume files (mode 0400), never env vars
+#   - linode-block-storage-retain StorageClass — survives node replacement
+#   - chain-data PVCs are 10Gi (Linode Block Storage minimum). volumeClaimTemplates
+#     are immutable: a size change applies only to newly created StatefulSets/PVCs;
+#     grow an existing volume by editing its PVC (the StorageClass allows expansion).
+#   - podManagementPolicy: Parallel for generators (independent startup)
+#   - persistentVolumeClaimRetentionPolicy: Retain on all axes
+#
+# Image tag: pinned to an exact digest, not the floating `:testnet-latest`
+# tag -- with imagePullPolicy: Always, Kubernetes re-pulls on ANY pod
+# restart (crash, OOM, node drain, maintenance), not just explicit deploys,
+# so a floating tag risked an untested build silently reaching the swarm.
+# To promote a new, validated node-scala build: run
+# .github/workflows/pin-node-image-digest.yml (workflow_dispatch, defaults
+# to resolving :testnet-latest) -- it opens a PR with the new digest for
+# review, merging it is what actually promotes the build.
+# ──────────────────────────────────────────────────────────────────────────────
+
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: dcc
+
+---
+# ── ConfigMap: dcc-gen-0 ──────────────────────────────────────────────────────
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gen-0-config
+  namespace: dcc
+data:
+  dcc.conf: |
+    dcc {
+      # directory is driven by -Ddcc.directory=$DCC_DATA (/var/lib/dcc, the PVC).
+      # Do NOT hardcode it here or chain state lands on ephemeral container rootfs.
+
+      blockchain {
+        type = CUSTOM
+        custom {
+          address-scheme-character = "@@CHAIN_ID_CHAR@@"
+          functionality {
+#@if testnet
+            feature-check-blocks-period = 3000
+            blocks-for-feature-activation = 2700
+#@end
+#@if production
+            feature-check-blocks-period = 5000
+            blocks-for-feature-activation = 4000
+#@end
+            generation-balance-depth-from-50-to-1000-after-height = 0
+            block-version-3-after-height = 0
+            pre-activated-features = null
+#@if testnet
+            pre-activated-features = {
+              1 = 0, 2 = 0, 3 = 0, 4 = 0, 5 = 0, 6 = 0, 7 = 0, 8 = 0
+              9 = 0, 10 = 0, 11 = 0, 12 = 0, 13 = 0, 14 = 0, 15 = 0, 16 = 0
+              17 = 0, 18 = 0, 19 = 0, 20 = 0, 21 = 0, 22 = 0, 23 = 0
+              24 = 0, 25 = 0
+            }
+#@end
+#@if production
+            pre-activated-features = {
+              1 = 0
+              2 = 0
+              3 = 0
+              4 = 0
+              5 = 0
+              6 = 0
+              7 = 0
+              8 = 0
+              9 = 0
+              10 = 0
+              11 = 0
+              12 = 0
+              13 = 0
+              15 = 0
+              16 = 0
+            }
+#@end
+            double-features-periods-after-height = 0
+#@if testnet
+            min-asset-info-update-interval = 5
+            min-block-time = 5s
+            delay-delta = 8
+            generation-period-length = 100
+            # Equivocation proofs from this height on forfeit the generation deposit (node-scala FunctionalitySettings).
+            # Above the 2026-10-13 drill proof (block 56354), which keeps its original no-forfeit outcome on replay.
+            hot-stuff-equivocation-penalty-height = 60000
+            # Finality hardening (node-scala v1.8.0): must equal the value pinned in code for this genesis, or be omitted.
+            finality-hardening-height = 90000
+#@end
+#@if production
+            min-asset-info-update-interval = 100000
+#@end
+          }
+          rewards {
+            term = 100000
+            term-after-capped-reward-feature = 50000
+            initial = 600000000
+            min-increment = 50000000
+            voting-interval = 10000
+          }
+          genesis {
+#@if testnet
+            average-block-delay = 30s
+#@end
+#@if production
+            average-block-delay = 60s
+#@end
+            initial-base-target = @@GENESIS_BASE_TARGET@@
+            timestamp = @@GENESIS_TIMESTAMP@@
+            block-timestamp = @@GENESIS_BLOCK_TIMESTAMP@@
+            signature = "@@GENESIS_SIGNATURE@@"
+            initial-balance = 10000000000000000
+            transactions = [
+              @@GENESIS_TRANSACTIONS@@
+            ]
+          }
+        }
+      }
+
+      network {
+        node-name = "dcc-gen-0-@@NETWORK@@"
+        bind-address = "0.0.0.0"
+        port = 6863
+        declared-address = "@@LKE_NODE_IP@@:6863"
+        # main plus the other two LKE nodes (ECO-66). Main-only made main a single hub: in the
+        # 2026-10-31 partition the LKE nodes had ZERO peers. The old "loopback mini-fork" reason
+        # applied to quorum = 0 generators; all four nodes now run quorum = 1. The LKE peers are
+        # their declared addresses (shared worker IP; scripts/set-lke-node-ip.sh rewrites them).
+        known-peers = ["@@MAIN_NODE_IP@@:6868", "@@LKE_NODE_IP@@:6864", "@@LKE_NODE_IP@@:6865"]
+#@if testnet
+        # RC#2-safe: exempt the whole committee (main VPS + shared LKE egress IP) from bans so a
+        # transient validation failure can never lock a generator out (see infra/MAINNET-LAUNCH.md P4).
+        blacklist-exempt = ["@@MAIN_NODE_IP@@", "@@LKE_NODE_IP@@"]
+#@end
+#@if testnet
+        enable-blacklisting = no
+#@end
+#@if testnet
+        suspension-residence-time = 30s
+#@end
+#@if testnet
+        # All 3 LKE gen/val nodes share ONE egress IP (139.162.144.243); main's own dcc.conf already
+        # bumped this to 8 for the identical reason (default cap of 3 leaves zero headroom for
+        # reconnect transients from that shared IP). Mirrored here 2026-08-04 during the gen-0/gen-1
+        # churn investigation: this node's own config never got the same override, so any inbound
+        # connection this node ever sees from 139.162.144.243 (another LKE node, e.g. if peer-exchange
+        # is ever re-enabled) would hit the tighter default first. Since ECO-66 the LKE nodes DO dial each
+        # other (mutual known-peers above), from that one shared IP, so this headroom is now required.
+        max-single-host-connections = 8
+#@end
+#@if testnet
+        # In-process peer-reconnection stall detection (node-scala PR #61), replacing
+        # peer-watchdog.yml. Soak on gen-0/gen-1/val-0 with the external watchdog kept running as
+        # safety net until Task 5 of docs/superpowers/plans/2026-09-12-inprocess-peer-stall-detection.md.
+        peer-stall-threshold = 900
+#@end
+      }
+
+      wallet {
+        password = ""
+      }
+
+      miner {
+        # FULLY DECENTRALIZED (2026-07-17): all 3 generators forge AND finality stays tight (lag 100,
+        # continuous). Requires the ENDORSEMENT-REBROADCAST node build (be2dcfc0 + patch =
+        # node-scala-testnet-be2dcfc0-endorse, sha256:db44d52f; node-scala branch feat/endorsement-rebroadcast).
+        # WHY the patch is needed: feature-25 finality is miner-AGGREGATED with fire-once endorsements; with
+        # rotating aggregators (all 3 forging) a one-shot endorsement can miss the current miner -> stall.
+        # The patch periodically re-emits a node's own current-height endorsement (idempotent, self-terminating)
+        # so the rotated aggregator receives it -> validated live 2026-07-17 (28/30 finality advances over a
+        # 26min hands-off window, forgers main/gen-0/gen-1 balanced). Recover a gen via migrate-state-snapshot.
+        # NOTE: only run enable=yes on all gens with the -endorse build; on plain be2dcfc0, use the
+        # producer+validator committee model (only main forges) or finality stalls under rotation.
+        enable = yes
+        # quorum=1 (was 0): a funded generator with quorum=0 forges even when it has ZERO peers,
+        # so whenever its link to main drops it keeps producing on its stale local tip -> the next
+        # reconnect has a fork to reconcile -> the sync channel breaks -> repeat (~30s self-fork loop,
+        # confirmed 2026-07-16: gen-0/gen-1 logged 56-60 Channel-closed/30min vs val-0's 10). quorum=1
+        # makes a partitioned generator go QUIET instead of forking; on reconnect it sees main's higher
+        # chain score and simply syncs. The main VPS runs quorum = 1 too since ECO-66.
+        quorum = 1
+#@if testnet
+        micro-block-interval = 2s
+#@end
+#@if testnet
+        interval-after-last-block-then-generation-is-allowed = 15d
+#@end
+#@if testnet
+        # In-process self-commit-to-generation (node-scala PR #60), replacing the
+        # auto-commit-generators/commit-generators-hotstuff GH Actions crons. Soaking on
+        # gen-0/gen-1/val-0 only (not main) with both crons kept running as safety net until
+        # Task 5 of docs/superpowers/plans/2026-09-12-inprocess-self-commit-generation.md.
+        self-commit-to-generation = yes
+#@end
+      }
+
+      rest-api {
+        enable = yes
+        bind-address = "127.0.0.1"
+        port = 6869
+        api-key-hash = "@@API_KEY_HASH_GEN_0@@"
+      }
+      synchronization {
+        synchronization-timeout = 5m
+        max-rollback = 100  # was 2000 -- exceeded GetBlockIdsSpec wire limit (200 IDs/13004 bytes), see node-config/testnet/dcc.conf comment
+        score-ttl = 90s
+        invalid-blocks-storage {
+          timeout = 1m
+        }
+      }
+#@if testnet
+      hotstuff {
+        # T2 HotStuff made authoritative on testnet 2026-08-03 -- ahead of external audit, by
+        # explicit human decision, testnet-only; see docs/superpowers/plans/2026-08-02-launch-readiness.md
+        # Task 10 and node-scala's docs/consensus-upgrade-plan.md. Monotonic max()-merge safety design:
+        # can only confirm-forward a block already on this node's own canonical/synced chain, never inject one.
+        enabled = true
+        authoritative = true
+        # Equivocation slashing, explicitly OFF fleet-wide (plan decision D4, audit F-1). The default is
+        # already off; this line is the switch for the RELAUNCH-20260904.md section 12.4 drill, which turns
+        # it on for exactly ONE node. Fleet-wide only after that drill passes. TESTNET-FINAL-PLAN Task 2.5.
+        slashing-enabled = no
+        round-timeout = 1200ms
+        settled-depth = 3
+      }
+#@end
+
+#@if testnet
+      db {
+        # Generator role, not designated as a full-archive node (main node
+        # dcc-backend-testnet + val-0 keep complete balance/data history —
+        # see AUDIT-REPORT.md item 01). Prunes stale intermediate balance/
+        # data-history linked-list entries older than max-rollback-depth;
+        # never touches blocks/transactions. Smaller than the 500-for-Xmx2G
+        # default guidance since this pod runs -Xmx768m — a smaller interval
+        # keeps each cleanup pass's batch (and its memory pressure) smaller.
+        cleanup-interval = 100
+      }
+#@end
+
+#@if testnet
+      # Feature 26 (AdjustedBlockRewardDistribution) — operator-approved 2026-09-02 monetary
+      # policy change: block reward becomes 20-DCC-equivalent and feature 23's 10x boost
+      # retires. It is deliberately NOT pre-activated at genesis; it activates strictly by
+      # vote, like every other votable DCC feature. Blocks produced by this node carry a
+      # yes-vote for 26 while this list contains it. Activation needs
+      # blocks-for-feature-activation (2700) of every feature-check-blocks-period (3000)
+      # window -- 90% -- so ALL FOUR testnet nodes must carry this list. See RELAUNCH-20260904.md §4.
+      features {
+        supported = [26]
+      }
+#@end
+    }
+
+---
+# ── ConfigMap: dcc-gen-1 ──────────────────────────────────────────────────────
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gen-1-config
+  namespace: dcc
+data:
+  dcc.conf: |
+    dcc {
+      # directory is driven by -Ddcc.directory=$DCC_DATA (/var/lib/dcc, the PVC).
+      # Do NOT hardcode it here or chain state lands on ephemeral container rootfs.
+
+      blockchain {
+        type = CUSTOM
+        custom {
+          address-scheme-character = "@@CHAIN_ID_CHAR@@"
+          functionality {
+#@if testnet
+            feature-check-blocks-period = 3000
+            blocks-for-feature-activation = 2700
+#@end
+#@if production
+            feature-check-blocks-period = 5000
+            blocks-for-feature-activation = 4000
+#@end
+            generation-balance-depth-from-50-to-1000-after-height = 0
+            block-version-3-after-height = 0
+            pre-activated-features = null
+#@if testnet
+            pre-activated-features = {
+              1 = 0, 2 = 0, 3 = 0, 4 = 0, 5 = 0, 6 = 0, 7 = 0, 8 = 0
+              9 = 0, 10 = 0, 11 = 0, 12 = 0, 13 = 0, 14 = 0, 15 = 0, 16 = 0
+              17 = 0, 18 = 0, 19 = 0, 20 = 0, 21 = 0, 22 = 0, 23 = 0
+              24 = 0, 25 = 0
+            }
+#@end
+#@if production
+            pre-activated-features = {
+              1 = 0
+              2 = 0
+              3 = 0
+              4 = 0
+              5 = 0
+              6 = 0
+              7 = 0
+              8 = 0
+              9 = 0
+              10 = 0
+              11 = 0
+              12 = 0
+              13 = 0
+              15 = 0
+              16 = 0
+            }
+#@end
+            double-features-periods-after-height = 0
+#@if testnet
+            min-asset-info-update-interval = 5
+            min-block-time = 5s
+            delay-delta = 8
+            generation-period-length = 100
+            # Equivocation proofs from this height on forfeit the generation deposit (node-scala FunctionalitySettings).
+            # Above the 2026-10-13 drill proof (block 56354), which keeps its original no-forfeit outcome on replay.
+            hot-stuff-equivocation-penalty-height = 60000
+            # Finality hardening (node-scala v1.8.0): must equal the value pinned in code for this genesis, or be omitted.
+            finality-hardening-height = 90000
+#@end
+#@if production
+            min-asset-info-update-interval = 100000
+#@end
+          }
+          rewards {
+            term = 100000
+            term-after-capped-reward-feature = 50000
+            initial = 600000000
+            min-increment = 50000000
+            voting-interval = 10000
+          }
+          genesis {
+#@if testnet
+            average-block-delay = 30s
+#@end
+#@if production
+            average-block-delay = 60s
+#@end
+            initial-base-target = @@GENESIS_BASE_TARGET@@
+            timestamp = @@GENESIS_TIMESTAMP@@
+            block-timestamp = @@GENESIS_BLOCK_TIMESTAMP@@
+            signature = "@@GENESIS_SIGNATURE@@"
+            initial-balance = 10000000000000000
+            transactions = [
+              @@GENESIS_TRANSACTIONS@@
+            ]
+          }
+        }
+      }
+
+      network {
+        node-name = "dcc-gen-1-@@NETWORK@@"
+        bind-address = "0.0.0.0"
+        port = 6864
+        declared-address = "@@LKE_NODE_IP@@:6864"
+        # main plus the other two LKE nodes (ECO-66). Main-only made main a single hub: in the
+        # 2026-10-31 partition the LKE nodes had ZERO peers. The old "loopback mini-fork" reason
+        # applied to quorum = 0 generators; all four nodes now run quorum = 1. The LKE peers are
+        # their declared addresses (shared worker IP; scripts/set-lke-node-ip.sh rewrites them).
+        known-peers = ["@@MAIN_NODE_IP@@:6868", "@@LKE_NODE_IP@@:6863", "@@LKE_NODE_IP@@:6865"]
+#@if testnet
+        # RC#2-safe: exempt the whole committee (main VPS + shared LKE egress IP) from bans so a
+        # transient validation failure can never lock a generator out (see infra/MAINNET-LAUNCH.md P4).
+        blacklist-exempt = ["@@MAIN_NODE_IP@@", "@@LKE_NODE_IP@@"]
+#@end
+#@if testnet
+        enable-blacklisting = no
+#@end
+#@if testnet
+        suspension-residence-time = 30s
+#@end
+#@if testnet
+        # Mirrors main's dcc.conf override — see the matching comment on gen-0's network block above
+        # (2026-08-04 gen-0/gen-1 churn investigation): closes a latent asymmetry, not an active bug.
+        max-single-host-connections = 8
+#@end
+#@if testnet
+        # In-process peer-reconnection stall detection (node-scala PR #61) — see gen-0's note above.
+        peer-stall-threshold = 900
+#@end
+      }
+
+      wallet {
+        password = ""
+      }
+
+      miner {
+        # FULLY DECENTRALIZED (2026-07-17): forges AND finality stays tight — see gen-0 note. Requires the
+        # endorsement-rebroadcast build (node-scala-testnet-be2dcfc0-endorse). Recover via migrate-state-snapshot.
+        enable = yes
+        # quorum=1 (was 0): see gen-0 note above -- a funded generator with quorum=0 self-forks on every
+        # link drop, breaking the sync channel in a ~30s loop. quorum=1 makes it go quiet when isolated
+        # and sync cleanly on reconnect. The main VPS runs quorum = 1 too since ECO-66.
+        quorum = 1
+#@if testnet
+        micro-block-interval = 2s
+#@end
+#@if testnet
+        interval-after-last-block-then-generation-is-allowed = 15d
+#@end
+#@if testnet
+        # In-process self-commit-to-generation (node-scala PR #60) — see gen-0's note above.
+        self-commit-to-generation = yes
+#@end
+      }
+
+      rest-api {
+        enable = yes
+        bind-address = "127.0.0.1"
+        port = 6870
+        api-key-hash = "@@API_KEY_HASH_GEN_1@@"
+      }
+      synchronization {
+        synchronization-timeout = 5m
+        max-rollback = 100  # was 2000 -- exceeded GetBlockIdsSpec wire limit (200 IDs/13004 bytes), see node-config/testnet/dcc.conf comment
+        score-ttl = 90s
+        invalid-blocks-storage {
+          timeout = 1m
+        }
+      }
+#@if testnet
+      hotstuff {
+        # T2 HotStuff made authoritative on testnet 2026-08-03 -- ahead of external audit, by
+        # explicit human decision, testnet-only; see docs/superpowers/plans/2026-08-02-launch-readiness.md
+        # Task 10 and node-scala's docs/consensus-upgrade-plan.md. Monotonic max()-merge safety design:
+        # can only confirm-forward a block already on this node's own canonical/synced chain, never inject one.
+        enabled = true
+        authoritative = true
+        # Equivocation slashing, explicitly OFF fleet-wide (plan decision D4, audit F-1). The default is
+        # already off; this line is the switch for the RELAUNCH-20260904.md section 12.4 drill, which turns
+        # it on for exactly ONE node. Fleet-wide only after that drill passes. TESTNET-FINAL-PLAN Task 2.5.
+        slashing-enabled = no
+        round-timeout = 1200ms
+        settled-depth = 3
+      }
+#@end
+
+#@if testnet
+      db {
+        # Generator role, not designated as a full-archive node — see the
+        # matching comment on gen-0's db block above. -Xmx640m here (even
+        # smaller than gen-0's 768m), same reduced cleanup-interval choice.
+        cleanup-interval = 100
+      }
+#@end
+
+#@if testnet
+      # Feature 26 (AdjustedBlockRewardDistribution) — operator-approved 2026-09-02 monetary
+      # policy change: block reward becomes 20-DCC-equivalent and feature 23's 10x boost
+      # retires. It is deliberately NOT pre-activated at genesis; it activates strictly by
+      # vote, like every other votable DCC feature. Blocks produced by this node carry a
+      # yes-vote for 26 while this list contains it. Activation needs
+      # blocks-for-feature-activation (2700) of every feature-check-blocks-period (3000)
+      # window -- 90% -- so ALL FOUR testnet nodes must carry this list. See RELAUNCH-20260904.md §4.
+      features {
+        supported = [26]
+      }
+#@end
+    }
+
+---
+# ── ConfigMap: dcc-val-0 ──────────────────────────────────────────────────────
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: val-0-config
+  namespace: dcc
+data:
+  dcc.conf: |
+    dcc {
+      # directory is driven by -Ddcc.directory=$DCC_DATA (/var/lib/dcc, the PVC).
+      # Do NOT hardcode it here or chain state lands on ephemeral container rootfs.
+
+      blockchain {
+        type = CUSTOM
+        custom {
+          address-scheme-character = "@@CHAIN_ID_CHAR@@"
+          functionality {
+#@if testnet
+            feature-check-blocks-period = 3000
+            blocks-for-feature-activation = 2700
+#@end
+#@if production
+            feature-check-blocks-period = 5000
+            blocks-for-feature-activation = 4000
+#@end
+            generation-balance-depth-from-50-to-1000-after-height = 0
+            block-version-3-after-height = 0
+            pre-activated-features = null
+#@if testnet
+            pre-activated-features = {
+              1 = 0, 2 = 0, 3 = 0, 4 = 0, 5 = 0, 6 = 0, 7 = 0, 8 = 0
+              9 = 0, 10 = 0, 11 = 0, 12 = 0, 13 = 0, 14 = 0, 15 = 0, 16 = 0
+              17 = 0, 18 = 0, 19 = 0, 20 = 0, 21 = 0, 22 = 0, 23 = 0
+              24 = 0, 25 = 0
+            }
+#@end
+#@if production
+            pre-activated-features = {
+              1 = 0
+              2 = 0
+              3 = 0
+              4 = 0
+              5 = 0
+              6 = 0
+              7 = 0
+              8 = 0
+              9 = 0
+              10 = 0
+              11 = 0
+              12 = 0
+              13 = 0
+              15 = 0
+              16 = 0
+            }
+#@end
+            double-features-periods-after-height = 0
+#@if testnet
+            min-asset-info-update-interval = 5
+            min-block-time = 5s
+            delay-delta = 8
+            generation-period-length = 100
+            # Equivocation proofs from this height on forfeit the generation deposit (node-scala FunctionalitySettings).
+            # Above the 2026-10-13 drill proof (block 56354), which keeps its original no-forfeit outcome on replay.
+            hot-stuff-equivocation-penalty-height = 60000
+            # Finality hardening (node-scala v1.8.0): must equal the value pinned in code for this genesis, or be omitted.
+            finality-hardening-height = 90000
+#@end
+#@if production
+            min-asset-info-update-interval = 100000
+#@end
+          }
+          rewards {
+            term = 100000
+            term-after-capped-reward-feature = 50000
+            initial = 600000000
+            min-increment = 50000000
+            voting-interval = 10000
+          }
+          genesis {
+#@if testnet
+            average-block-delay = 30s
+#@end
+#@if production
+            average-block-delay = 60s
+#@end
+            initial-base-target = @@GENESIS_BASE_TARGET@@
+            timestamp = @@GENESIS_TIMESTAMP@@
+            block-timestamp = @@GENESIS_BLOCK_TIMESTAMP@@
+            signature = "@@GENESIS_SIGNATURE@@"
+            initial-balance = 10000000000000000
+            transactions = [
+              @@GENESIS_TRANSACTIONS@@
+            ]
+          }
+        }
+      }
+
+      network {
+        node-name = "dcc-val-0-@@NETWORK@@"
+        bind-address = "0.0.0.0"
+        port = 6865
+        declared-address = "@@LKE_NODE_IP@@:6865"
+        # main plus the other two LKE nodes (ECO-66). Main-only made main a single hub: in the
+        # 2026-10-31 partition the LKE nodes had ZERO peers. The old "loopback mini-fork" reason
+        # applied to quorum = 0 generators; all four nodes now run quorum = 1. The LKE peers are
+        # their declared addresses (shared worker IP; scripts/set-lke-node-ip.sh rewrites them).
+        known-peers = ["@@MAIN_NODE_IP@@:6868", "@@LKE_NODE_IP@@:6863", "@@LKE_NODE_IP@@:6864"]
+#@if testnet
+        # RC#2-safe: exempt the whole committee (main VPS + shared LKE egress IP) from bans so a
+        # transient validation failure can never lock a generator out (see infra/MAINNET-LAUNCH.md P4).
+        blacklist-exempt = ["@@MAIN_NODE_IP@@", "@@LKE_NODE_IP@@"]
+#@end
+#@if testnet
+        enable-blacklisting = no
+#@end
+#@if testnet
+        suspension-residence-time = 30s
+#@end
+#@if testnet
+        # Mirrors main's dcc.conf override — see the matching comment on gen-0's network block
+        # (2026-08-04 gen-0/gen-1 churn investigation): closes a latent asymmetry, not an active bug.
+        max-single-host-connections = 8
+#@end
+#@if testnet
+        # In-process peer-reconnection stall detection (node-scala PR #61) — see gen-0's note above.
+        peer-stall-threshold = 900
+#@end
+      }
+
+      wallet {
+        # Empty password unlocks the seed-derived wallet non-interactively.
+        # Without this the node tries to prompt on a console and exits 61.
+        password = ""
+      }
+
+      miner {
+        enable = yes
+        # quorum=1 (was 0, 2026-10-01): see gen-0 note above. #80 (78efa95) moved only the FUNDED
+        # gen-0/gen-1 to 1 because val-0 is unfunded at genesis and never forges, so quorum=0 was
+        # moot for it, not deliberate. 1 changes nothing while val-0 does not forge, and stops the
+        # quorum=0 self-fork loop if val-0 is ever funded/promoted. The main VPS runs quorum = 1 too
+        # since ECO-66.
+        quorum = 1
+#@if testnet
+        interval-after-last-block-then-generation-is-allowed = 15d
+#@end
+#@if testnet
+        # In-process self-commit-to-generation (node-scala PR #60) — see gen-0's note above.
+        self-commit-to-generation = yes
+#@end
+      }
+
+      rest-api {
+        enable = yes
+        bind-address = "127.0.0.1"
+        port = 6871
+        api-key-hash = "@@API_KEY_HASH_VAL_0@@"
+      }
+      synchronization {
+        synchronization-timeout = 5m
+        max-rollback = 100  # was 2000 -- exceeded GetBlockIdsSpec wire limit (200 IDs/13004 bytes), see node-config/testnet/dcc.conf comment
+        score-ttl = 90s
+        invalid-blocks-storage {
+          timeout = 1m
+        }
+      }
+#@if testnet
+      hotstuff {
+        # T2 HotStuff made authoritative on testnet 2026-08-03 -- ahead of external audit, by
+        # explicit human decision, testnet-only; see docs/superpowers/plans/2026-08-02-launch-readiness.md
+        # Task 10 and node-scala's docs/consensus-upgrade-plan.md. Monotonic max()-merge safety design:
+        # can only confirm-forward a block already on this node's own canonical/synced chain, never inject one.
+        enabled = true
+        authoritative = true
+        # Equivocation slashing, explicitly OFF fleet-wide (plan decision D4, audit F-1). The default is
+        # already off; this line is the switch for the RELAUNCH-20260904.md section 12.4 drill, which turns
+        # it on for exactly ONE node. Fleet-wide only after that drill passes. TESTNET-FINAL-PLAN Task 2.5.
+        slashing-enabled = no
+        round-timeout = 1200ms
+        settled-depth = 3
+      }
+#@end
+
+#@if testnet
+      # Feature 26 (AdjustedBlockRewardDistribution) — operator-approved 2026-09-02 monetary
+      # policy change: block reward becomes 20-DCC-equivalent and feature 23's 10x boost
+      # retires. It is deliberately NOT pre-activated at genesis; it activates strictly by
+      # vote, like every other votable DCC feature. Blocks produced by this node carry a
+      # yes-vote for 26 while this list contains it. Activation needs
+      # blocks-for-feature-activation (2700) of every feature-check-blocks-period (3000)
+      # window -- 90% -- so ALL FOUR testnet nodes must carry this list. See RELAUNCH-20260904.md §4.
+      features {
+        supported = [26]
+      }
+#@end
+    }
+
+---
+# ── StatefulSet: dcc-gen-0 ────────────────────────────────────────────────────
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: dcc-gen-0
+  namespace: dcc
+spec:
+  serviceName: dcc-gen-0
+  replicas: 1
+  podManagementPolicy: Parallel
+  updateStrategy:
+    type: RollingUpdate
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  selector:
+    matchLabels:
+      app: dcc-gen-0
+  template:
+    metadata:
+      annotations:
+        checksum/config: "8b6ebe11c94290fcd2b66edabc55cfd74b2275694891ee038356afc71f72dd32"
+      labels:
+        app: dcc-gen-0
+        role: generator
+        network: @@NETWORK@@
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        fsGroup: 999
+        # seccomp: RuntimeDefault filters ~300+ high-risk syscalls (ptrace, mount,
+        # kexec_load, etc.) with zero application impact. The image (docker/Dockerfile)
+        # already sets `USER dcc` (uid/gid 999) and never does root work at runtime —
+        # these pods have always run as uid 999 in practice. runAsNonRoot/runAsUser
+        # below just make the kubelet enforce that existing behavior.
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
+      affinity:
+        podAntiAffinity:
+          # preferred (not required) — single-node testnet still schedules fine;
+          # on mainnet with 2+ nodes the scheduler will spread gen-0 and gen-1
+          # across separate hosts, eliminating a single point of failure.
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    role: generator
+                topologyKey: kubernetes.io/hostname
+      imagePullSecrets:
+        - name: ghcr-pull-secret
+      containers:
+        - name: node
+          image: @@NODE_IMAGE@@
+          imagePullPolicy: Always
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          env:
+            - name: DCC_NETWORK
+              value: @@NETWORK@@
+            - name: DCC_HEAP_SIZE
+              value: "768m"
+            - name: DCC_LOG_LEVEL
+              value: INFO
+            - name: DCC_DATA
+              value: /var/lib/dcc
+            - name: DCC_LOG
+              value: /tmp
+            - name: JAVA_OPTS
+              value: >-
+                -XX:+UseContainerSupport
+                -XX:+UseG1GC
+                -XX:MaxGCPauseMillis=200
+            - name: DCC_WALLET_SEED
+              valueFrom:
+                secretKeyRef:
+                  name: gen-0-wallet
+                  key: seed
+          ports:
+            - containerPort: 6863
+              hostPort: 6863
+              protocol: TCP
+          volumeMounts:
+            - name: chain-data
+              mountPath: /var/lib/dcc
+            - name: config
+              mountPath: /etc/dcc
+          resources:
+            requests:
+              cpu: "420m"
+              # 880Mi -> 1280Mi: heap -Xmx768m left only ~112Mi for non-heap
+              # (metaspace + native BLS/groth16 + RocksDB cache + netty direct
+              # buffers), so the full-resync memory spike OOMKilled the pod
+              # (exit 137, 9 restarts). val-0 survives sync at 256Mi headroom;
+              # 512Mi here covers sync + forging. Node has ~6Gi allocatable.
+              memory: "1280Mi"
+            limits:
+              cpu: "420m"
+              memory: "1280Mi"
+          # Liveness stays "REST answers". A height-stall liveness probe can't tell "this pod is wedged"
+          # from "the whole chain halted" (main down, quorum lost). In a chain-wide halt it would restart
+          # every consensus node every ~18 min, dropping in-memory consensus state and making recovery
+          # harder. Height stall is detected by the BlockProductionStalled / FinalizationStalled alerts
+          # (monitoring/alerts.yml), which page without restarting anything. TESTNET-FINAL-PLAN Task 2.6
+          # Step 2 is deliberately not applied to LKE for this reason.
+          # startupProbe: on a cold start (empty chain volume, three JVMs booting at once on
+          # one worker) REST can take longer than liveness allows (60s + 3x30s). gen-1 was
+          # killed mid-boot on 2026-10-04. Liveness and readiness only start once this passes.
+          startupProbe:
+            httpGet:
+              path: /node/status
+              port: 6869
+              host: 127.0.0.1
+            periodSeconds: 10
+            failureThreshold: 30
+          livenessProbe:
+            httpGet:
+              path: /node/status
+              port: 6869
+              host: 127.0.0.1
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /node/status
+              port: 6869
+              host: 127.0.0.1
+            initialDelaySeconds: 30
+            periodSeconds: 15
+      volumes:
+        - name: config
+          configMap:
+            name: gen-0-config
+  volumeClaimTemplates:
+    - metadata:
+        name: chain-data
+      spec:
+        storageClassName: linode-block-storage-retain
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 10Gi
+
+---
+# ── StatefulSet: dcc-gen-1 ────────────────────────────────────────────────────
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: dcc-gen-1
+  namespace: dcc
+spec:
+  serviceName: dcc-gen-1
+  replicas: 1
+  podManagementPolicy: Parallel
+  updateStrategy:
+    type: RollingUpdate
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  selector:
+    matchLabels:
+      app: dcc-gen-1
+  template:
+    metadata:
+      annotations:
+        checksum/config: "78da3a6f48b3e9f36ffb73c0b2c850fd9cb878de9951c4f2d5bc60b834e578aa"
+      labels:
+        app: dcc-gen-1
+        role: generator
+        network: @@NETWORK@@
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        fsGroup: 999
+        # seccomp: RuntimeDefault — same as gen-0. runAsNonRoot/runAsUser enforce the
+        # non-root uid 999 the image (docker/Dockerfile `USER dcc`) already runs as.
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    role: generator
+                topologyKey: kubernetes.io/hostname
+      imagePullSecrets:
+        - name: ghcr-pull-secret
+      containers:
+        - name: node
+          image: @@NODE_IMAGE@@
+          imagePullPolicy: Always
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          env:
+            - name: DCC_NETWORK
+              value: @@NETWORK@@
+            - name: DCC_HEAP_SIZE
+              value: "640m"
+            - name: DCC_LOG_LEVEL
+              value: INFO
+            - name: DCC_DATA
+              value: /var/lib/dcc
+            - name: DCC_LOG
+              value: /tmp
+            - name: JAVA_OPTS
+              value: >-
+                -XX:+UseContainerSupport
+                -XX:+UseG1GC
+                -XX:MaxGCPauseMillis=200
+            - name: DCC_WALLET_SEED
+              valueFrom:
+                secretKeyRef:
+                  name: gen-1-wallet
+                  key: seed
+          ports:
+            - containerPort: 6864
+              hostPort: 6864
+              protocol: TCP
+          volumeMounts:
+            - name: chain-data
+              mountPath: /var/lib/dcc
+            - name: config
+              mountPath: /etc/dcc
+          resources:
+            requests:
+              cpu: "300m"
+              # 750Mi -> 1280Mi: same OOMKilled-during-resync fix as gen-0
+              # (heap -Xmx640m + ~110Mi headroom was too tight; exit 137, 9
+              # restarts). 640Mi headroom now covers sync + forging.
+              memory: "1280Mi"
+            limits:
+              cpu: "300m"
+              memory: "1280Mi"
+          # Liveness stays "REST answers". A height-stall liveness probe can't tell "this pod is wedged"
+          # from "the whole chain halted" (main down, quorum lost). In a chain-wide halt it would restart
+          # every consensus node every ~18 min, dropping in-memory consensus state and making recovery
+          # harder. Height stall is detected by the BlockProductionStalled / FinalizationStalled alerts
+          # (monitoring/alerts.yml), which page without restarting anything. TESTNET-FINAL-PLAN Task 2.6
+          # Step 2 is deliberately not applied to LKE for this reason.
+          # startupProbe: on a cold start (empty chain volume, three JVMs booting at once on
+          # one worker) REST can take longer than liveness allows (60s + 3x30s). gen-1 was
+          # killed mid-boot on 2026-10-04. Liveness and readiness only start once this passes.
+          startupProbe:
+            httpGet:
+              path: /node/status
+              port: 6870
+              host: 127.0.0.1
+            periodSeconds: 10
+            failureThreshold: 30
+          livenessProbe:
+            httpGet:
+              path: /node/status
+              port: 6870
+              host: 127.0.0.1
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /node/status
+              port: 6870
+              host: 127.0.0.1
+            initialDelaySeconds: 30
+            periodSeconds: 15
+      volumes:
+        - name: config
+          configMap:
+            name: gen-1-config
+  volumeClaimTemplates:
+    - metadata:
+        name: chain-data
+      spec:
+        storageClassName: linode-block-storage-retain
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 10Gi
+
+---
+# ── StatefulSet: dcc-val-0 ────────────────────────────────────────────────────
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: dcc-val-0
+  namespace: dcc
+spec:
+  serviceName: dcc-val-0
+  replicas: 1
+  podManagementPolicy: OrderedReady
+  updateStrategy:
+    type: RollingUpdate
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  selector:
+    matchLabels:
+      app: dcc-val-0
+  template:
+    metadata:
+      annotations:
+        checksum/config: "4ac791aa0ed5b9874c310f623d39179c8b178ffce18ee8c71da2d9aadb9eeb48"
+      labels:
+        app: dcc-val-0
+        role: validator
+        network: @@NETWORK@@
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        fsGroup: 999
+        # seccomp: RuntimeDefault — same as gen-0/gen-1. runAsNonRoot/runAsUser enforce
+        # the non-root uid 999 the image (docker/Dockerfile `USER dcc`) already runs as.
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
+      imagePullSecrets:
+        - name: ghcr-pull-secret
+      containers:
+        - name: node
+          image: @@NODE_IMAGE@@
+          imagePullPolicy: Always
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          env:
+            - name: DCC_NETWORK
+              value: @@NETWORK@@
+            - name: DCC_HEAP_SIZE
+              value: "768m"
+            - name: DCC_LOG_LEVEL
+              value: INFO
+            - name: DCC_DATA
+              value: /var/lib/dcc
+            - name: DCC_LOG
+              value: /tmp
+            - name: JAVA_OPTS
+              value: >-
+                -XX:+UseContainerSupport
+                -XX:+UseG1GC
+                -XX:MaxGCPauseMillis=200
+            # Validators still need a node wallet/identity to start (the node
+            # otherwise auto-generates a seed and then fails to unlock it:
+            # "CANNOT GET CONSOLE TO ASK WALLET PASSWORD" -> exit 61).
+            - name: DCC_WALLET_SEED
+              valueFrom:
+                secretKeyRef:
+                  name: val-0-wallet
+                  key: seed
+          ports:
+            - containerPort: 6865
+              hostPort: 6865
+              protocol: TCP
+          volumeMounts:
+            - name: chain-data
+              mountPath: /var/lib/dcc
+            - name: config
+              mountPath: /etc/dcc
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "1024Mi"
+            limits:
+              cpu: "250m"
+              memory: "1024Mi"
+          # Liveness stays "REST answers". A height-stall liveness probe can't tell "this pod is wedged"
+          # from "the whole chain halted" (main down, quorum lost). In a chain-wide halt it would restart
+          # every consensus node every ~18 min, dropping in-memory consensus state and making recovery
+          # harder. Height stall is detected by the BlockProductionStalled / FinalizationStalled alerts
+          # (monitoring/alerts.yml), which page without restarting anything. TESTNET-FINAL-PLAN Task 2.6
+          # Step 2 is deliberately not applied to LKE for this reason.
+          # startupProbe: on a cold start (empty chain volume, three JVMs booting at once on
+          # one worker) REST can take longer than liveness allows (60s + 3x30s). gen-1 was
+          # killed mid-boot on 2026-10-04. Liveness and readiness only start once this passes.
+          startupProbe:
+            httpGet:
+              path: /node/status
+              port: 6871
+              host: 127.0.0.1
+            periodSeconds: 10
+            failureThreshold: 30
+          livenessProbe:
+            httpGet:
+              path: /node/status
+              port: 6871
+              host: 127.0.0.1
+            initialDelaySeconds: 120
+            periodSeconds: 30
+            timeoutSeconds: 30
+            failureThreshold: 5
+          readinessProbe:
+            httpGet:
+              path: /node/status
+              port: 6871
+              host: 127.0.0.1
+            initialDelaySeconds: 90
+            periodSeconds: 15
+            timeoutSeconds: 10
+      volumes:
+        - name: config
+          configMap:
+            name: val-0-config
+  volumeClaimTemplates:
+    - metadata:
+        name: chain-data
+      spec:
+        storageClassName: linode-block-storage-retain
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 10Gi
+
+---
+# ── NetworkPolicy: isolate dcc namespace ─────────────────────────────────────
+# ⚠ These three NetworkPolicy objects are NO-OPS for dcc-gen-0, dcc-gen-1,
+# dcc-val-0, and metrics-exporter: all four run `hostNetwork: true`, and per
+# Kubernetes semantics, NetworkPolicy does not apply to host-networked pods —
+# they share the node's network namespace rather than getting a pod-level
+# veth/IP for Calico to filter. This was previously miscommented as "Calico
+# enforces"; it does not, for these specific pods.
+#
+# Real enforcement today is the Linode Cloud Firewall (terraform/lke.tf,
+# `inbound_policy = "DROP"` with explicit per-port allow rules) — that's a
+# genuine, working perimeter, just not the layer these objects imply. These
+# NetworkPolicy objects are kept as documentation of intent and because they
+# DO work correctly for any future non-hostNetwork pod added to this
+# namespace; they should not be read as protecting the current workloads.
+#
+# A Calico host-endpoint policy that would govern hostNetwork pods was staged and
+# removed (it selected nothing); see clusters/testnet/policy/host-endpoints.yaml.
+# The Cloud Firewall remains the enforced perimeter for these pods.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: dcc
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+
+---
+# Allow P2P inbound from anywhere. NOTE: as above, this NetworkPolicy is a
+# no-op for the current hostNetwork pods — real host-level enforcement of
+# this same rule lives in clusters/testnet/policy/host-endpoints.yaml.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-p2p-ingress
+  namespace: dcc
+spec:
+  podSelector:
+    matchLabels:
+      network: @@NETWORK@@
+  policyTypes:
+    - Ingress
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: 6863
+        - protocol: TCP
+          port: 6864
+        - protocol: TCP
+          port: 6865
+
+---
+# Allow all egress from DCC pods (P2P outbound to any peer, DNS, NTP)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress
+  namespace: dcc
+spec:
+  podSelector:
+    matchLabels:
+      network: @@NETWORK@@
+  policyTypes:
+    - Egress
+  egress:
+    - {}
+
+---
+# ── PodDisruptionBudgets ──────────────────────────────────────────────────────
+# maxUnavailable: 1 (not minAvailable: 1) — avoids drain deadlock on single replicas
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: dcc-gen-0-pdb
+  namespace: dcc
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: dcc-gen-0
+
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: dcc-gen-1-pdb
+  namespace: dcc
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: dcc-gen-1
+
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: dcc-val-0-pdb
+  namespace: dcc
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: dcc-val-0

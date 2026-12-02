@@ -17,10 +17,10 @@
     "managerFilePatterns": ["/^compose/[^/]+\\.ya?ml$/"]
   },
   "kubernetes": {
-    "managerFilePatterns": ["/^clusters/.+\\.ya?ml$/", "/^wireguard/.+\\.ya?ml$/"]
+    "managerFilePatterns": ["/^clusters/.+\\.ya?ml$/", "/^templates/network/clusters/.+\\.ya?ml$/", "/^wireguard/.+\\.ya?ml$/"]
   },
   "flux": {
-    "managerFilePatterns": ["/^clusters/.+\\.ya?ml$/"]
+    "managerFilePatterns": ["/^clusters/.+\\.ya?ml$/", "/^templates/network/clusters/.+\\.ya?ml$/"]
   },
   "customManagers": [
     {
