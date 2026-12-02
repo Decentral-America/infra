@@ -4,8 +4,10 @@
 when the database still describes a dead chain. For a plain outage or node restart
 (no re-genesis) do **not** drop anything. Use [Restart only](#restart-only-no-re-genesis).
 
-**Status:** written 2026-10-01 (TESTNET-FINAL-PLAN Task 4.1). Not executed yet. Each
-destructive command is marked ⛔ and needs a fresh operator go-ahead at the moment it runs.
+**Status:** rewritten 2026-12-02 against the BPS code (ECO-2118; first draft 2026-10-01, TESTNET-FINAL-PLAN
+Task 4.1). It has **not** yet been executed end to end on a scratch copy: do that once (see
+[Scratch-copy rehearsal](#scratch-copy-rehearsal)) before relying on it for a re-genesis. Each destructive
+command is marked ⛔ and needs a fresh operator go-ahead at the moment it runs.
 
 **Linked from:** `RELAUNCH-20260904.md` section 10.
 
@@ -25,17 +27,27 @@ Also verified:
 
 - **Container:** `blockchain-postgres-sync-testnet`, compose project
   `blockchain-postgres-sync-testnet`, file `/opt/dcc/compose/blockchain-postgres-sync.yml`
-  (`compose/blockchain-postgres-sync.yml:13`).
+  (`compose/blockchain-postgres-sync.yml`).
 - **Database name:** the BPS container reads it from `POSTGRES__DATABASE` in
-  `/opt/dcc/secrets/testnet.env`. Terraform defaults it to **`bps_testnet`**
+  `/opt/dcc/secrets/blockchain-postgres-sync-testnet.env`. Terraform defaults it to **`bps_testnet`**
   (`terraform/main.tf:151`), and every workflow that queries it uses `bps_testnet`.
   Read it from the env file rather than assuming (step 1).
   - There is no `dcc_<network>` database (live databases 2026-10-18: `postgres`, `admin_testnet`,
     `bps_testnet`). The matcher uses no Postgres database, and `bootstrap.sh` now creates `bps_<network>`.
-- **Schema:** the consumer does **not** migrate on start. Migrations are a separate binary,
-  `/app/migration up`, in the same image (BPS `Dockerfile:55-56`, `src/bin/migration.rs`).
-  No infra or DecentralChain workflow runs it, so after a drop you must run it by hand
-  (step 5).
+- **Schema:** the consumer **migrates on start**. `consumer` calls `db::run_pending_migrations` before it
+  connects to the node or Redis (`apps/blockchain-postgres-sync/src/bin/consumer.rs`, `src/lib/db.rs`) and logs
+  `schema migrations up to date` with the list it applied. The separate `./migration up` binary in the same
+  image is only for manual maintenance (`./migration` lists/applies/reverts by hand). So after a drop there is
+  no manual migration step: start BPS and read the log (step 5). The newest migration in the deployed image is
+  the last one in `apps/blockchain-postgres-sync/migrations/` (2026-12-02: `2026-10-19-000005_txs_18_transfer_recipient`,
+  or `2026-12-02-000001_service_role_grants` once ECO-2119 is deployed). It also re-grants the read-only
+  `dcc_ro` and `dcc_pairs` roles on the fresh database.
+- **Redis:** BPS publishes through `BPS_REDIS_URL` (envy prefix `BPS_`, so the variable is `BPS_REDIS_URL`, not
+  `REDIS_URL`; `REDIS_URL` belongs to the scanner). It is rendered into
+  `/opt/dcc/secrets/blockchain-postgres-sync-testnet.env` by `scripts/render-service-env.sh` (a required key).
+  For every data-entry change BPS sets the key `topic://state/<address>/<key>`, publishes on the same channel and
+  adds the key to the set `topic://state-index/<address>` (`src/lib/publisher.rs`); websocket-api reads that
+  index. These keys describe the dead chain after a re-genesis and **must be flushed** (step 4).
 - **Other readers of the same DB:** `data-service-testnet` (PG* vars from the same env
   file). Stop it first, or it will hold connections and serve errors mid-reset.
 - **Health / progress signals:** `GET 127.0.0.1:9090/readiness` (DB pool) and
@@ -55,8 +67,8 @@ Also verified:
 ```bash
 # on the VPS
 # 1. Resolve names from the live env file (non-secret keys only)
-DB=$(sudo grep '^POSTGRES__DATABASE=' /opt/dcc/secrets/testnet.env | cut -d= -f2-)
-OWNER=$(sudo grep '^POSTGRES__USER=' /opt/dcc/secrets/testnet.env | cut -d= -f2-)
+DB=$(sudo grep '^POSTGRES__DATABASE=' /opt/dcc/secrets/blockchain-postgres-sync-testnet.env | cut -d= -f2-)
+OWNER=$(sudo grep '^POSTGRES__USER=' /opt/dcc/secrets/blockchain-postgres-sync-testnet.env | cut -d= -f2-)
 echo "DB=$DB OWNER=$OWNER"            # expect: DB=bps_testnet OWNER=dcc -- STOP if anything else
 IMG=$(docker inspect -f '{{.Config.Image}}' blockchain-postgres-sync-testnet)
 echo "BPS image: $IMG"
@@ -68,23 +80,32 @@ docker stop blockchain-postgres-sync-testnet data-service-testnet
 sudo install -d -o deploy -g deploy /opt/dcc/backup
 sudo -u postgres pg_dump -Fc "$DB" > "/opt/dcc/backup/${DB}.$(date +%F).dump"
 
-# 4. ⛔ Drop and recreate (PG 18: WITH (FORCE) terminates leftover sessions)
+# 4. ⛔ Drop and recreate the database, then flush the old chain's Redis keys.
+#    PG 18: WITH (FORCE) terminates leftover sessions. Roles survive DROP DATABASE; grants do not
+#    (the first BPS start re-applies them through its migrations).
 sudo -u postgres psql -v ON_ERROR_STOP=1 \
   -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE);" \
   -c "CREATE DATABASE \"$DB\" OWNER \"$OWNER\";"
+#    Redis flush: only the BPS keys. NEVER FLUSHALL/FLUSHDB (the scanner faucet limiter lives in the same
+#    Redis). The container has REDISCLI_AUTH set, so no password is typed or printed. --scan + UNLINK is
+#    non-blocking; keys are passed NUL-separated because data-entry keys may contain spaces.
+for PAT in 'topic://state/*' 'topic://state-index/*'; do
+  docker exec redis-testnet sh -c \
+    "redis-cli --scan --pattern '$PAT' | while IFS= read -r k; do printf '%s\\0' \"\$k\"; done | xargs -0 -r -n 500 redis-cli unlink" \
+    | awk '{n+=$1} END {print "'"$PAT"': unlinked " n+0 " keys"}'
+done
+docker exec redis-testnet redis-cli --scan --pattern 'topic://state*' | head -3   # expect: no output
 
-# 5. Apply the schema (the consumer does not migrate on its own)
-docker run --rm --network host --env-file /opt/dcc/secrets/blockchain-postgres-sync-testnet.env \
-  "$IMG" ./migration up
-# expect: "Applied migration: ..." lines, ending with 2026-06-28-000000_add_txs_19_commit_to_generation
-
-# 6. Start BPS (BPS_STARTING_HEIGHT stays 1 from the compose file)
+# 5. Start BPS. It applies the schema itself, then streams from BPS_STARTING_HEIGHT (stays 1, from the compose file).
 docker start blockchain-postgres-sync-testnet
-docker logs blockchain-postgres-sync-testnet 2>&1 | grep -m1 "Start fetching updates from height"
-# expect: "Start fetching updates from height 1"
+sleep 20
+docker logs blockchain-postgres-sync-testnet 2>&1 | grep -E 'schema migrations up to date|Start fetching updates from height' | head
+# expect: "schema migrations up to date" with applied = [... newest migration last]
+#         "Start fetching updates from height 1"
 ```
 
-The fresh migration already creates `txs_19.block_uid` with `ON DELETE CASCADE`; no extra fix is needed.
+If the log shows `InconsistentDataError`, BPS found a stored genesis or last block that does not match the node:
+the database was not dropped, or the node is not on the new chain. Re-check step 4 and the preconditions.
 
 ### Verify caught up
 
@@ -125,12 +146,24 @@ yet. This happens when BPS restarts while the node is still syncing. Wait until
 `docker restart blockchain-postgres-sync-testnet` once more. **Do not drop the database
 to fix this.** Then run [Verify caught up](#verify-caught-up).
 
+## Scratch-copy rehearsal
+
+Run the full reset once on a copy, never on the live VPS database, and record the date and the outputs here
+(this execution is still pending; it needs a host and a Postgres/Redis pair that are not the live ones):
+
+1. Restore the newest R2 dump of `bps_testnet` into a scratch database and start a throwaway Redis with a few
+   `topic://state/<addr>/<key>` and `topic://state-index/<addr>` keys plus one unrelated key.
+2. Point a scratch BPS (own `POSTGRES__DATABASE`, own `BPS_REDIS_URL`, a testnet node's gRPC) at them and run
+   steps 3 to 6 above with the scratch names.
+3. Pass: the state keys are gone, the unrelated key is still there, the log shows
+   `schema migrations up to date` and `Start fetching updates from height 1`, and
+   [Verify caught up](#verify-caught-up) converges.
+
 ## Not covered / open
 
-- Redis: BPS publishes updates to Redis (`REDIS_URL`), and websocket-api consumes them.
-  It has not been verified whether any Redis keys from the old chain need flushing after a
-  re-genesis. Check websocket-api for persisted keys before the next re-genesis.
 - Database names agree: terraform passes `POSTGRES_DATABASE = bps_<network>` (`terraform/main.tf`)
   and `bootstrap.sh` creates that database and `admin_<network>`. Both are dumped daily to R2 by
   `scripts/pg-backup.sh` (DR.md); restoring from that dump is an alternative to the re-sync below
   when the chain itself is unchanged.
+- websocket-api needs no restart: it re-reads Redis. If a client still sees an old value after BPS has caught
+  up, restart `websocket-api-testnet` once.
