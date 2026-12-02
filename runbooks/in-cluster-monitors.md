@@ -44,15 +44,41 @@ Whole-VPS or whole-cluster death is still caught by the Prometheus rules (`MainN
 Secret `monitors` in namespace `dcc` (`monitors.secret.yaml`, SOPS, the same age key as the other
 cluster secrets):
 
-- `github-token`: the fine-grained token the former `liveness-trigger` used. It can create issues on
-  this repo (and dispatch workflows); it cannot comment or label. Rotate it here and in the
-  `ADMIN_DASHBOARD_GITHUB_PAT` entry of `secrets/testnet.env` together if they share a token.
+- `github-token`: a fine-grained token **dedicated to the monitors** (ECO-415). It must not be the same value
+  as `ADMIN_DASHBOARD_GITHUB_PAT` in `secrets/testnet.env`. It can create issues on this repo; it cannot
+  label (that is `alert-issues.yml`). Setup and verification: "Dedicated monitors PAT" below.
 - `dcc-canary-seed`: the canary account seed, the same value as `DCC_CANARY_SEED` in
   `secrets/testnet.env` and the `testnet` environment secret.
 
 Edit: `sops clusters/testnet/apps/monitors/monitors.secret.yaml` (or `sops -d` / `sops -e
 --filename-override`), commit, let Flux apply. A changed Secret is read by the next CronJob run (env
 from `secretKeyRef` is resolved when each Job's pod starts). Never paste a value into a manifest.
+
+## Dedicated monitors PAT (ECO-415)
+
+The three CronJobs only call the issues API (`alert-issue.mjs`, `infra-liveness.py`: list open issues,
+create one). They dispatch no workflow. ECO-415 asks for `actions: write` only, but a token with only that
+permission gets 403 on `POST /repos/Decentral-America/infra/issues`, so every alert would be lost.
+**Create it with `Issues: Read and write` and no Actions permission** (the narrower token for what runs);
+add `Actions: Read and write` only if the ticket owner insists on it.
+
+1. GitHub (browser, repo owner): Settings > Developer settings > Fine-grained tokens > Generate. Name
+   `dcc-testnet-monitors`; resource owner `Decentral-America`; repository access: only `Decentral-America/infra`;
+   permissions: Issues read and write (Metadata read is automatic); set an expiry and put it in the calendar.
+2. Put it in the secret without echoing it or writing it to disk in clear text:
+   `sops clusters/testnet/apps/monitors/monitors.secret.yaml`, replace `github-token`
+   (`<DEDICATED_MONITORS_PAT>`), save. Commit through a PR; Flux applies it.
+3. Prove it differs from the admin token (prints only `same`/`different`):
+   ```bash
+   a=$(sops -d --extract '["stringData"]["github-token"]' clusters/testnet/apps/monitors/monitors.secret.yaml)
+   b=$(sops -d secrets/testnet.env | sed -n 's/^ADMIN_DASHBOARD_GITHUB_PAT=//p')
+   [ "$a" = "$b" ] && echo same || echo different; unset a b
+   ```
+4. Roll: nothing to restart; each Job reads the Secret at pod start. Run one now:
+   `kubectl -n dcc create job --from=cronjob/infra-liveness infra-liveness-pat-$(date +%s)` and read its log
+   (no `alert delivery failed`). A healthy run does not touch GitHub issues, so also prove write access once:
+   run `alert-issue.mjs` with the new token for a test alert name, confirm the issue appears, close it.
+5. Soak: all three CronJobs green for 24 h (`kubectl -n dcc get cronjobs,jobs -l app.kubernetes.io/part-of=monitors`).
 
 ## Operate
 
