@@ -63,7 +63,7 @@ services:
       - --maxmemory
       - "256mb"
       - --maxmemory-policy
-      - "volatile-lru"
+      - "noeviction"   # ECO-2103: state keys have no TTL and must never be evicted; at the limit writes fail loudly (RedisMemoryNearMax / RedisWritesRejectedOrEvicting alert first)
       - --loglevel
       - "notice"
     # REDISCLI_AUTH lets redis-cli authenticate without passing -a on the command line.

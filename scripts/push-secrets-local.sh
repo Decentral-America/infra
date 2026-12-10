@@ -254,6 +254,19 @@ $SSH "sudo -u postgres psql" << PGEOF
 ALTER ROLE dcc WITH PASSWORD \$dccpw\$${PG_PASS}\$dccpw\$;
 PGEOF
 echo "[push-secrets] Postgres password set."
+# Least-privilege role passwords (ECO-2119). The roles are created by terraform/scripts/bootstrap.sh;
+# an absent password leaves the bootstrap random temporary one in place (and the per-service
+# renderer below refuses to write that env file).
+if [[ -n "${DCC_RO_PASS:-}" ]]; then
+  $SSH "sudo -u postgres psql -v ON_ERROR_STOP=1" << PGEOF
+ALTER ROLE dcc_ro WITH PASSWORD \$dccpw\$${DCC_RO_PASS}\$dccpw\$;
+PGEOF
+fi
+if [[ -n "${DCC_PAIRS_PASS:-}" ]]; then
+  $SSH "sudo -u postgres psql -v ON_ERROR_STOP=1" << PGEOF
+ALTER ROLE dcc_pairs WITH PASSWORD \$dccpw\$${DCC_PAIRS_PASS}\$dccpw\$;
+PGEOF
+fi
 
 # ── 3. Write matcher local.conf (same renderer as push-secrets.yml) ──────────
 CHAIN_ID=$($SSH "grep '^CHAIN_ID=' /opt/dcc/secrets/${NETWORK}.env | cut -d= -f2" || true)

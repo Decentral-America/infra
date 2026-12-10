@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
-# Point every config that hardcodes the LKE worker's public IP at a new IP
+# Point every testnet config that hardcodes the LKE worker's public IP at a new IP
 # (after an LKE worker recycle, see clusters/testnet/RUNBOOK.md Scenario A).
-# Rewrites clusters/testnet/apps/nodes.yaml (declared-address x3,
-# blacklist-exempt x3, comments) and node-config/testnet/dcc.conf
-# (blacklist-exempt), then refreshes the StatefulSet checksum/config
-# annotations so Kubernetes rolls the pods.
+# Rewrites templates/networks/testnet.json (LKE_NODE_IP) and the template comments that name the
+# address, then renders node-config/testnet and clusters/testnet (declared-address x3,
+# blacklist-exempt, StatefulSet checksum/config annotations so Kubernetes rolls the pods).
 #
 # Usage (from anywhere): scripts/set-lke-node-ip.sh <new-ipv4>
 set -euo pipefail
@@ -14,19 +13,20 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${ROOT}"
 NODES=clusters/testnet/apps/nodes.yaml
 MAIN_CONF=node-config/testnet/dcc.conf
+VALUES=templates/networks/testnet.json
 
-OLD="$(grep -m1 -oE 'declared-address = "[0-9.]+:6863"' "${NODES}" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+')"
-[[ -n "${OLD}" ]] || { echo "set-lke-node-ip: cannot find gen-0's declared-address in ${NODES}" >&2; exit 1; }
+OLD="$(sed -nE 's/.*"LKE_NODE_IP": "([0-9.]+)".*/\1/p' "${VALUES}")"
+[[ -n "${OLD}" ]] || { echo "set-lke-node-ip: cannot find LKE_NODE_IP in ${VALUES}" >&2; exit 1; }
 if [[ "${OLD}" == "${NEW}" ]]; then echo "set-lke-node-ip: already ${NEW}"; exit 0; fi
 
 OLD_RE="${OLD//./\\.}"
-for f in "${NODES}" "${MAIN_CONF}"; do
+while IFS= read -r f; do
   sed -i.bak -E "s/(^|[^0-9.])${OLD_RE}([^0-9]|$)/\\1${NEW}\\2/g" "${f}"
   rm -f "${f}.bak"
-done
+done < <(grep -rlF "${OLD}" "${VALUES}" templates/network)
+python3 scripts/render-networks.py --write
 if grep -qF "${OLD}" "${NODES}" "${MAIN_CONF}"; then
   echo "set-lke-node-ip: ${OLD} still present after rewrite" >&2; exit 1
 fi
-python3 scripts/config-checksums.py --fix
 python3 scripts/config-checksums.py --check
-echo "set-lke-node-ip: ${OLD} -> ${NEW} in ${NODES} and ${MAIN_CONF}"
+echo "set-lke-node-ip: ${OLD} -> ${NEW} in ${VALUES}, ${NODES} and ${MAIN_CONF}"

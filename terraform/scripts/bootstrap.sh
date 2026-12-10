@@ -408,6 +408,40 @@ sudo -u postgres psql -tc \
   | grep -q 1 || \
   sudo -u postgres createdb -O dcc "${POSTGRES_DATABASE}"
 
+# Least-privilege roles (ECO-2119). dcc_ro: data-service, read only. dcc_pairs: the data-service
+# pairs daemon, read plus write of the `pairs` table only. Both start with a TEMPORARY random
+# password that is never stored or logged; push-secrets (DCC_RO_PASSWORD / DCC_PAIRS_PASSWORD, SOPS)
+# sets the real one. Roles are cluster-wide and survive DROP DATABASE; the per-database grants do
+# not, so the BPS migration 2026-12-02-000001_service_role_grants re-applies them after any reset.
+set +x 2>/dev/null || true
+for ROLE in dcc_ro dcc_pairs; do
+  TEMP_ROLE_PASS=$(openssl rand -hex 32)
+  sudo -u postgres psql -v ON_ERROR_STOP=1 -v role="${ROLE}" -v pw="${TEMP_ROLE_PASS}" >/dev/null <<'SQL'
+SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', :'role', :'pw')
+WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'role')
+\gexec
+SQL
+  TEMP_ROLE_PASS=""
+  unset TEMP_ROLE_PASS
+done
+# Grants and default privileges inside the indexing database. Default privileges apply to tables
+# later created by dcc (the BPS migrations), so a fresh network needs no manual grant.
+sudo -u postgres psql -v ON_ERROR_STOP=1 -d "${POSTGRES_DATABASE}" >/dev/null <<'SQL'
+GRANT USAGE ON SCHEMA public TO dcc_ro, dcc_pairs;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO dcc_ro, dcc_pairs;
+ALTER DEFAULT PRIVILEGES FOR ROLE dcc IN SCHEMA public GRANT SELECT ON TABLES TO dcc_ro, dcc_pairs;
+-- The pairs daemon truncates and refills `pairs` (it does not exist yet on a fresh database; the
+-- BPS migration grants the write privileges once it does).
+DO $$
+BEGIN
+  IF to_regclass('public.pairs') IS NOT NULL THEN
+    GRANT INSERT, UPDATE, DELETE, TRUNCATE ON public.pairs TO dcc_pairs;
+  END IF;
+END
+$$;
+SQL
+echo "[bootstrap] PostgreSQL roles dcc_ro and dcc_pairs created with grants and default privileges"
+
 # Admin dashboard operational database (load test history, future admin metadata).
 # Kept separate from the blockchain indexing database to avoid mixing concerns.
 sudo -u postgres psql -tc \

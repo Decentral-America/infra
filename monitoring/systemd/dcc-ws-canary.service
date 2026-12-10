@@ -1,0 +1,11 @@
+[Unit]
+Description=Websocket end-to-end update canary (infra scripts/ws-update-canary.py, ECO-2103)
+After=network-online.target
+
+[Service]
+Type=oneshot
+# Topic of a state key that changes at least every few minutes: set WS_CANARY_TOPIC in this file (not a secret).
+EnvironmentFile=/etc/dcc/ws-canary.env
+ExecStart=/usr/bin/python3 /opt/dcc/scripts/ws-update-canary.py
+# exit 1 (no update seen) must not mark the unit failed forever; the alert reads the metric instead
+SuccessExitStatus=1

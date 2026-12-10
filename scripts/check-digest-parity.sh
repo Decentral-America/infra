@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Fails if the node-scala testnet image digest differs between the VPS main
+# Usage: check-digest-parity.sh [network]   (default testnet)
+# Fails if the network's node-scala image digest differs between the VPS main
 # node (node-config/testnet/vps-image.env, the single source of truth read by
 # deploy-node-config.yml / restart-host-network.yml / update-node-image.yml)
 # and the three LKE StatefulSets (gen-0 / gen-1 / val-0) in
@@ -15,8 +16,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 IMAGE_RE='node-scala@sha256:[0-9a-f]{64}'
-NODES=clusters/testnet/apps/nodes.yaml
-VPS_ENV=node-config/testnet/vps-image.env
+NET="${1:-testnet}"
+case "$NET" in testnet|stagenet|mainnet) ;; *) echo "::error::unknown network '$NET'"; exit 1 ;; esac
+NODES="clusters/$NET/apps/nodes.yaml"
+VPS_ENV="node-config/$NET/vps-image.env"
 EXPECTED_LKE_REFS=3
 
 fail() { echo "::error::$*"; exit 1; }
@@ -48,4 +51,4 @@ HARDCODED=$(grep -lE "$IMAGE_RE" .github/workflows/*.yml || true)
 [ -z "$HARDCODED" ] \
   || fail "workflow(s) hardcode a node-scala digest instead of sourcing $VPS_ENV: $HARDCODED"
 
-echo "OK: all four testnet nodes pin the same node-scala digest"
+echo "OK: all four $NET nodes pin the same node-scala digest"

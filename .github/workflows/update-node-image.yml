@@ -1,6 +1,6 @@
 name: Update Main Node Image (NO DATA WIPE)
-# The deploy path for the VPS main node: plugin jars from plugins/testnet/ plus the image pinned in
-# node-config/testnet/vps-image.env (the single source of truth, rule D6), started by
+# The deploy path for the VPS main node: plugin jars from plugins/<network>/ plus the image pinned in
+# node-config/<network>/vps-image.env (the single source of truth, rule D6), started by
 # scripts/node-up.sh through compose/node-scala.yml. node-up fails closed: the run is green only if
 # the node runs the pinned digest, is healthy, logs no class-linkage error and its height advances;
 # otherwise it restores the previous image and the run is red.
@@ -8,28 +8,48 @@ name: Update Main Node Image (NO DATA WIPE)
 # Use restart-host-network.yml ONLY when a clean chain reset is needed.
 on:
   workflow_call:
-  workflow_dispatch: {}
+    inputs:
+      network:
+        description: 'Target network'
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      network:
+        description: 'Target network'
+        required: true
+        default: 'testnet'
+        type: choice
+        options: [testnet, stagenet, mainnet]
 permissions:
   contents: read
 concurrency:
-  group: main-node-deploy
+  group: main-node-deploy-${{ inputs.network }}
   cancel-in-progress: false
 jobs:
   update:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    environment: testnet
+    environment: ${{ inputs.network }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
 
+      - name: Resolve network (refuses unknown or not-set-up networks)
+        id: net
+        env:
+          NETWORK: ${{ inputs.network }}
+        run: ./scripts/resolve-network.sh "$NETWORK" --deploy 'node-config/{net}/vps-image.env' 'plugins/{net}/ext.jar' 'plugins/{net}/grpc.jar' >> "$GITHUB_OUTPUT"
+
       - name: Read pinned VPS image digest
         id: image
+        env:
+          NODE_CONFIG_DIR: ${{ steps.net.outputs.node_config_dir }}
         run: |
           set -euo pipefail
           # shellcheck disable=SC1091
-          source node-config/testnet/vps-image.env
+          source "${NODE_CONFIG_DIR}/vps-image.env"
           [[ "${NODE_SCALA_IMAGE}" =~ @sha256:[0-9a-f]{64}$ ]] || { echo "::error::vps-image.env must pin a digest"; exit 1; }
           echo "image=${NODE_SCALA_IMAGE}" >> "$GITHUB_OUTPUT"
 
@@ -39,38 +59,43 @@ jobs:
       - name: Check plugins do not shadow node image classes
         env:
           NODE_IMAGE: ${{ steps.image.outputs.image }}
-        run: ./scripts/check-plugin-shadowing.sh "$NODE_IMAGE" plugins/testnet
+          PLUGINS_DIR: ${{ steps.net.outputs.plugins_dir }}
+        run: ./scripts/check-plugin-shadowing.sh "$NODE_IMAGE" "$PLUGINS_DIR"
 
       - name: Set up SSH (pinned host key)
         env:
-          DEPLOY_KEY: ${{ secrets.TESTNET_DEPLOY_SSH_KEY }}
-          SSH_HOST:   ${{ secrets.TESTNET_DEPLOY_HOST }}
+          DEPLOY_KEY: ${{ inputs.network == 'testnet' && secrets.TESTNET_DEPLOY_SSH_KEY || inputs.network == 'stagenet' && secrets.STAGENET_DEPLOY_SSH_KEY || inputs.network == 'mainnet' && secrets.MAINNET_DEPLOY_SSH_KEY || '' }}
+          SSH_HOST:   ${{ inputs.network == 'testnet' && secrets.TESTNET_DEPLOY_HOST || inputs.network == 'stagenet' && secrets.STAGENET_DEPLOY_HOST || inputs.network == 'mainnet' && secrets.MAINNET_DEPLOY_HOST || '' }}
         run: ./scripts/ssh-setup.sh "$SSH_HOST"
 
       - name: Ship plugins, compose file and node-up.sh
         env:
-          SSH_HOST: ${{ secrets.TESTNET_DEPLOY_HOST }}
-          SSH_USER: ${{ secrets.TESTNET_DEPLOY_USER }}
+          SSH_HOST: ${{ inputs.network == 'testnet' && secrets.TESTNET_DEPLOY_HOST || inputs.network == 'stagenet' && secrets.STAGENET_DEPLOY_HOST || inputs.network == 'mainnet' && secrets.MAINNET_DEPLOY_HOST || '' }}
+          SSH_USER: ${{ inputs.network == 'testnet' && secrets.TESTNET_DEPLOY_USER || inputs.network == 'stagenet' && secrets.STAGENET_DEPLOY_USER || inputs.network == 'mainnet' && secrets.MAINNET_DEPLOY_USER || '' }}
+          NETWORK:  ${{ steps.net.outputs.network }}
+          PLUGINS_DIR: ${{ steps.net.outputs.plugins_dir }}
         run: |
           set -euo pipefail
-          scp plugins/testnet/ext.jar plugins/testnet/grpc.jar scripts/node-up.sh "${SSH_USER}@${SSH_HOST}:/tmp/"
+          scp "${PLUGINS_DIR}/ext.jar" "${PLUGINS_DIR}/grpc.jar" scripts/node-up.sh "${SSH_USER}@${SSH_HOST}:/tmp/"
           scp compose/node-scala.yml "${SSH_USER}@${SSH_HOST}:/opt/dcc/compose/node-scala.yml"
-          ssh "${SSH_USER}@${SSH_HOST}" 'set -euo pipefail
-            sudo install -m 0644 -o root -g root /tmp/ext.jar /tmp/grpc.jar /opt/dcc/plugins/testnet/
-            sudo rm -f /opt/dcc/plugins/testnet/ext.jar.disabled /opt/dcc/plugins/testnet/grpc.jar.disabled
+          # shellcheck disable=SC2029  # NETWORK is expanded locally on purpose
+          ssh "${SSH_USER}@${SSH_HOST}" "set -euo pipefail
+            sudo install -m 0644 -o root -g root /tmp/ext.jar /tmp/grpc.jar /opt/dcc/plugins/${NETWORK}/
+            sudo rm -f /opt/dcc/plugins/${NETWORK}/ext.jar.disabled /opt/dcc/plugins/${NETWORK}/grpc.jar.disabled
             rm -f /tmp/ext.jar /tmp/grpc.jar
-            sha256sum /opt/dcc/plugins/testnet/*.jar'
-          sha256sum plugins/testnet/ext.jar plugins/testnet/grpc.jar
+            sha256sum /opt/dcc/plugins/${NETWORK}/*.jar"
+          sha256sum "${PLUGINS_DIR}/ext.jar" "${PLUGINS_DIR}/grpc.jar"
 
       - name: Deploy the pinned image (fails closed, rolls back on failure)
         env:
-          SSH_HOST:   ${{ secrets.TESTNET_DEPLOY_HOST }}
-          SSH_USER:   ${{ secrets.TESTNET_DEPLOY_USER }}
+          SSH_HOST:   ${{ inputs.network == 'testnet' && secrets.TESTNET_DEPLOY_HOST || inputs.network == 'stagenet' && secrets.STAGENET_DEPLOY_HOST || inputs.network == 'mainnet' && secrets.MAINNET_DEPLOY_HOST || '' }}
+          SSH_USER:   ${{ inputs.network == 'testnet' && secrets.TESTNET_DEPLOY_USER || inputs.network == 'stagenet' && secrets.STAGENET_DEPLOY_USER || inputs.network == 'mainnet' && secrets.MAINNET_DEPLOY_USER || '' }}
           NODE_IMAGE: ${{ steps.image.outputs.image }}
+          NETWORK:    ${{ steps.net.outputs.network }}
         run: |
           set -euo pipefail
-          # shellcheck disable=SC2029  # NODE_IMAGE is expanded locally on purpose
-          ssh "${SSH_USER}@${SSH_HOST}" "bash /tmp/node-up.sh '${NODE_IMAGE}' testnet; rc=\$?; rm -f /tmp/node-up.sh; exit \$rc"
+          # shellcheck disable=SC2029  # NODE_IMAGE and NETWORK are expanded locally on purpose
+          ssh "${SSH_USER}@${SSH_HOST}" "bash /tmp/node-up.sh '${NODE_IMAGE}' '${NETWORK}'; rc=\$?; rm -f /tmp/node-up.sh; exit \$rc"
 
-# NOTE: Plugin JARs (plugins/testnet/ext.jar, grpc.jar) are committed to this repo, built from
+# NOTE: Plugin JARs (plugins/<network>/ext.jar, grpc.jar) are committed to this repo, built from
 # Ecosystem/matcher. AUD-009 (matcher plan) moves them to CI-built artifacts with provenance.
