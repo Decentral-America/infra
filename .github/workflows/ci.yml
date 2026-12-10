@@ -160,6 +160,9 @@ jobs:
       # Same pinned image the VPS runs (compose/prometheus.yml). prometheus.yml
       # uses absolute /etc/prometheus paths, so it is checked from a copy laid
       # out like the container, with an empty file_sd target list.
+      - name: Trivy waiver expiry (ECO-2103)
+        run: python3 scripts/check-trivy-waivers.py
+
       - name: promtool check config + test rules
         run: |
           set -euo pipefail

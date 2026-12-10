@@ -49,6 +49,20 @@ class LivenessChecks(unittest.TestCase):
         self.assertEqual(live.check_flux([ks_ok, ks_susp], [pod]), [])
         self.assertEqual(len(live.check_flux([ks_ok, ks_bad], [pod, pod_bad])), 2)
 
+    def test_flux_recent_restart_fails(self):
+        now = datetime(2026, 12, 2, 12, 0, 0, tzinfo=timezone.utc)
+
+        def pod(fin):
+            cs = {"ready": True, "restartCount": 19}
+            if fin:
+                cs["lastState"] = {"terminated": {"finishedAt": fin}}
+            return {"metadata": {"name": "source-controller"}, "status": {"containerStatuses": [cs]}}
+        self.assertEqual(live.check_flux([], [pod("2026-11-20T08:00:00Z")], now), [])   # old restart: ok
+        self.assertEqual(live.check_flux([], [pod(None)], now), [])
+        bad = live.check_flux([], [pod("2026-12-02T10:30:00Z")], now)                   # 90 min ago
+        self.assertEqual(len(bad), 1)
+        self.assertIn("restarted 90 min ago", bad[0])
+
     def test_alert_dedup_and_create(self):
         posted = []
         get = lambda url: (200, [{"title": "[ALERT] InfraLiveness: x", "number": 5}])

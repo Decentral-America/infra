@@ -1,3 +1,5 @@
+# Every waiver line carries `exp:YYYY-MM-DD` (ECO-2103). Trivy stops honouring it after that date and
+# scripts/check-trivy-waivers.py (CI "Trivy waiver expiry") fails; re-review, then remove or extend.
 # GnuTLS CVEs in Debian 12 (bookworm) runtime images.
 #
 # All DCC services use debian:12-slim as the runtime base and install libpq5,
@@ -10,11 +12,11 @@
 #
 # Justification filed: 2026-06-09. Review when Debian releases the backport.
 
-CVE-2026-42009
-CVE-2026-3833
-CVE-2026-33846
-CVE-2026-42010
-CVE-2026-33845
+CVE-2026-42009 exp:2027-02-28
+CVE-2026-3833 exp:2027-02-28
+CVE-2026-33846 exp:2027-02-28
+CVE-2026-42010 exp:2027-02-28
+CVE-2026-33845 exp:2027-02-28
 
 # OpenSSL heap use-after-free in PKCS7_verify() — CVE-2026-45447
 #
@@ -30,7 +32,7 @@ CVE-2026-33845
 # https://ubuntu.com/security/CVE-2026-45447
 #
 # Justification filed: 2026-06-19. Remove when eclipse-temurin ships fixed base.
-CVE-2026-45447
+CVE-2026-45447 exp:2027-02-28
 
 # JLine3 Telnet server vulnerabilities in org.jline:jline-remote-telnet
 #
@@ -46,8 +48,8 @@ CVE-2026-45447
 # Fix requires jline ≥ 4.2.1 (a major breaking API change) which is incompatible
 # with sbt 1.12.x. Track upstream sbt upgrade path for jline 4.x adoption.
 # Justification filed: 2026-06-19.
-GHSA-2r2c-cx56-8933
-GHSA-47qp-hqvx-6r3f
+GHSA-2r2c-cx56-8933 exp:2027-02-28
+GHSA-47qp-hqvx-6r3f exp:2027-02-28
 
 # undici DoS vulnerability — CVE-2026-12151
 #
@@ -62,4 +64,4 @@ GHSA-47qp-hqvx-6r3f
 # and the workspace override tracks ^6.27.0.
 # Remove when react-router updates its undici peer dep declaration.
 # Justification filed: 2026-06-22.
-CVE-2026-12151
+CVE-2026-12151 exp:2027-02-28

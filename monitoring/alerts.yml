@@ -520,3 +520,82 @@ groups:
         annotations:
           summary: "Deadman heartbeat (always firing)"
           description: "Checked off-box by infra-liveness.yml. If this alert is ever absent from Alertmanager, the alerting pipeline is broken."
+
+  # ECO-2103: monitoring blind spots found in the 2026-11-20 platform audit.
+  - name: dcc-testnet-blindspots
+    interval: 60s
+    rules:
+      # Redis state keys carry no TTL (publisher.rs: "blockchain state is permanent") and the policy is
+      # noeviction (compose/redis.yml), so at maxmemory (256 MB) SET fails with OOM while PUBLISH still
+      # works: new subscribers get stale/no snapshots and nothing else says so.
+      - alert: RedisMemoryNearMax
+        expr: |
+          (redis_memory_used_bytes{job="redis"} / (redis_memory_max_bytes{job="redis"} > 0)) > 0.8
+        for: 10m
+        labels:
+          severity: high
+          network: testnet
+        annotations:
+          summary: "Redis is using {{ $value | humanizePercentage }} of maxmemory"
+          description: "redis_memory_used_bytes is above 80% of redis_memory_max_bytes for 10 min. State keys never expire and the policy is noeviction, so at 100% every SET fails (OOM) and websocket-api serves stale snapshots. Raise --maxmemory (and the container limit) in compose/redis.yml or prune keys; see runbooks/vps-maintenance.md."
+
+      - alert: RedisWritesRejectedOrEvicting
+        expr: |
+          increase(redis_errors_total{job="redis", err="OOM"}[10m]) > 0
+          or
+          increase(redis_evicted_keys_total{job="redis"}[10m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+          network: testnet
+        annotations:
+          summary: "Redis rejected writes (OOM) or evicted keys in the last 10 min"
+          description: "redis_errors_total{err=\"OOM\"} or redis_evicted_keys_total increased: Redis is at maxmemory and state SETs from BPS are failing or keys are being dropped. Free memory or raise maxmemory now."
+
+      # BPS logs "Redis SET/PUBLISH failed; continuing" and carries on, so a broken Redis path was invisible.
+      # CONTRACT: BPS must export the counter bps_redis_publish_errors_total (publisher.rs, labels none or
+      # kind=set|publish). Until that counter ships the expression has no series and never fires.
+      - alert: BpsRedisPublishErrors
+        expr: |
+          increase(bps_redis_publish_errors_total{job="bps"}[10m]) > 0
+        for: 5m
+        labels:
+          severity: high
+          network: testnet
+        annotations:
+          summary: "BPS failed {{ $value }} Redis SET/PUBLISH calls in 10 min"
+          description: "bps_redis_publish_errors_total is increasing, so the websocket pipeline is dropping updates while BPS itself looks healthy (bps_up=1). Check `docker logs blockchain-postgres-sync-testnet | grep 'Redis'` and Redis memory (RedisMemoryNearMax)."
+
+      # End-to-end canary: scripts/ws-update-canary.py (systemd timer on the VPS) subscribes through the
+      # public wss endpoint and writes dcc_ws_canary_* textfile metrics. Absent = the canary is not installed
+      # or the collector is stale, which is also a blind spot.
+      - alert: WebsocketUpdateCanaryFailing
+        expr: |
+          (time() - dcc_ws_canary_last_success_timestamp_seconds{job="node"}) > 900
+          or
+          absent(dcc_ws_canary_last_success_timestamp_seconds{job="node"})
+        for: 5m
+        labels:
+          severity: high
+          network: testnet
+        annotations:
+          summary: "No websocket update has been received end to end for 15 min"
+          description: "scripts/ws-update-canary.py has not seen an `update` push through wss://testnet-ws.decentralchain.io for over 15 min (or its metric is missing). Check BPS (BpsDown/BpsLagging), Redis, websocket-api and `systemctl status dcc-ws-canary.timer`."
+
+      # The 1 GB swap was 100% used (495 of 495 MiB) with no alert (2026-11-20).
+      - alert: HostSwapExhausted
+        expr: |
+          (node_memory_SwapTotal_bytes{job="node"} > 0)
+          and
+          (node_memory_SwapFree_bytes{job="node"} / node_memory_SwapTotal_bytes{job="node"} < 0.1)
+        for: 30m
+        labels:
+          severity: warning
+          network: testnet
+        annotations:
+          summary: "VPS swap is more than 90% used"
+          description: "node_memory_SwapFree_bytes is below 10% of SwapTotal for 30 min. The host is memory-starved and close to OOM kills (HostOomKill). Find the consumers (`docker stats`, `ps aux --sort=-rss | head`) and raise limits or the plan size; see runbooks/vps-maintenance.md."
+
+      # Flux controller restarts (16 and 19 in 47 days on API-server connection loss) are checked in
+      # cluster by clusters/testnet/apps/monitors/scripts/infra-liveness.py (pod lastState within 6 h),
+      # because no kube-state-metrics reaches this Prometheus. Alert issue: "[ALERT] InfraLiveness".
