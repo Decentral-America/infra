@@ -432,6 +432,35 @@ LKE patch: `--kubelet-insecure-tls`, `InternalIP`; the reason is in that kustomi
 
 ---
 
+## Scenario H — Flux `monitoring` Kustomization stuck on `spec.strategy.rollingUpdate: Forbidden` (ECO-2101)
+
+**Symptom:** `flux get ks monitoring` is `Ready=False` at an old revision while `apps` and `policy` are current;
+the error is `spec.strategy.rollingUpdate: Forbidden: may not be specified when strategy type is Recreate`
+(Deployment `dcc/metrics-exporter`). `infra-liveness` and the in-cluster liveness job fail on it.
+
+**Cause:** the manifest (`monitoring/metrics-exporter.yaml`) declares `strategy: {type: Recreate}` (hostPort 9200
+cannot surge), but the live Deployment still carries the API-server defaulted `rollingUpdate` block
+(maxSurge/maxUnavailable 25%). No field manager owns those fields, so the server-side apply cannot remove
+them. The manifest is already correct; only the live object needs a one-time replace.
+
+```bash
+export KUBECONFIG=~/.kube/dcc-testnet.yaml
+# 1. Replace the whole strategy once (expect a short scrape gap: the exporter uses hostPort 9200).
+kubectl -n dcc patch deploy metrics-exporter --type=json \
+  -p '[{"op":"replace","path":"/spec/strategy","value":{"type":"Recreate"}}]'
+# 2. Reconcile (only source-controller and kustomize-controller run; Kustomization is in flux-system).
+flux reconcile source git flux-system && flux reconcile ks monitoring
+# 3. Verify.
+flux get ks                                           # monitoring Ready=True at the same revision as apps
+kubectl -n dcc get deploy metrics-exporter -o jsonpath='{.spec.strategy}{"\n"}'   # {"type":"Recreate"}
+kubectl -n dcc get cm,role,rolebinding -l app=metrics-exporter                     # PR #251 ConfigMap + pod-log RBAC present
+kubectl -n dcc rollout status deploy/metrics-exporter
+curl -s localhost:9200/metrics | grep -c InvalidStateHash                           # on the node: polling emits the metric
+gh workflow run infra-liveness.yml -R Decentral-America/infra && gh run watch -R Decentral-America/infra
+```
+
+Then comment on the open alert issue (#244) with the run link and close it (ECO-2102).
+
 ## Known CI Non-Issues (investigated, deliberately not "fixed")
 
 > Forcing these would be reckless, not thorough. Recorded so nobody re-investigates the same dead end.
