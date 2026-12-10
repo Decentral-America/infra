@@ -110,7 +110,8 @@ ${SCANNER} {
         X-Frame-Options "DENY"
         Referrer-Policy "strict-origin-when-cross-origin"
         X-XSS-Protection "0"
-        Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://*.decentralchain.io wss://*.decentralchain.io https://ipinfo.io https://api.thegreenwebfoundation.org; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+        # No CSP header here: the scanner app sets a per-request nonce CSP itself (ECO-124).
+        # A second policy from Caddy would be intersected with it and re-block inline scripts.
         Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()"
         Cross-Origin-Opener-Policy "same-origin"
         -Server

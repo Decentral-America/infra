@@ -526,11 +526,8 @@ if [[ -n "${SCANNER_DOMAIN:-}" ]] || [[ -n "${DATA_SERVICE_DOMAIN:-}" ]] || [[ -
       # OWASP 2026: disable the legacy XSS auditor -- setting to 1 can itself
       # introduce XSS vulnerabilities in old browsers. Modern browsers ignore it.
       printf '        X-XSS-Protection "0"\n'
-      # CSP for the block explorer SSR app (React Router v7 / Vite 8).
-      # unsafe-inline in script-src is required for React Router's hydration
-      # inline script (window.__DCC_CONFIG__) -- no nonce provider at Caddy layer.
-      # frame-ancestors 'none' supersedes X-Frame-Options for CSP-aware browsers.
-      printf '        Content-Security-Policy "default-src '\''self'\''; script-src '\''self'\'' '\''unsafe-inline'\''; style-src '\''self'\'' '\''unsafe-inline'\''; img-src '\''self'\'' data: blob: https:; font-src '\''self'\'' data:; connect-src '\''self'\'' https://*.decentralchain.io wss://*.decentralchain.io; worker-src '\''self'\'' blob:; frame-ancestors '\''none'\''; base-uri '\''self'\''; form-action '\''self'\''; object-src '\''none'\''"\n'
+      # No CSP at Caddy: the scanner app sets a per-request nonce CSP itself (ECO-124).
+      # frame-ancestors 'none' is part of that policy; X-Frame-Options DENY stays here.
       # Disable all browser APIs the block explorer does not need.
       printf '        Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()"\n'
       # COOP: prevent Spectre cross-origin leaks by isolating the browsing context.
