@@ -69,7 +69,9 @@ export async function sendMail(env, { subject, text }) {
       buf += dec.decode(value, { stream: true });
     }
   }
-  async function step(cmd, ok, label, log = true) {
+  let stage = 'connect';
+  async function step(cmd, ok, label) {
+    stage = label;
     if (cmd !== null) await writer.write(enc.encode(cmd + '\r\n'));
     const [code] = await reply();
     if (!ok.includes(code)) throw new Error(`smtp ${label} failed (${code})`);
@@ -98,6 +100,9 @@ export async function sendMail(env, { subject, text }) {
   };
   try {
     await withTimeout(run(), SMTP_TIMEOUT_MS, 'smtp');
+  } catch (e) {
+    // Name the SMTP stage that stalled (#442: a bare "smtp timeout" could not be diagnosed).
+    throw new Error(`${e.message} (at ${stage})`);
   } finally {
     try { socket.close(); } catch { /* already closed */ }
   }

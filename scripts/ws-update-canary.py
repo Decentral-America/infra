@@ -11,8 +11,8 @@ Writes node_exporter textfile metrics (default /var/lib/node_exporter/textfile/w
 
 Config (env): WS_CANARY_URL (default wss://testnet-ws.decentralchain.io/ws), WS_CANARY_TOPIC
 (REQUIRED, e.g. topic://state/<address>/<key> of a key that changes at least every few minutes),
-WS_CANARY_TIMEOUT (seconds, default 90). Run from a systemd timer every 5 min (see
-runbooks/vps-maintenance.md, "Websocket update canary"). No credential is used or printed.
+WS_CANARY_TIMEOUT (seconds, default 90). Run from a systemd timer every 5 min
+(runbooks/monitoring-blindspots.md). No credential is used or printed.
 """
 import base64
 import json

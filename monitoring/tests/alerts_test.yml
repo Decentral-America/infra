@@ -786,13 +786,13 @@ tests:
         alertname: BpsRedisPublishErrors
         exp_alerts: []
 
-  # WebsocketUpdateCanaryFailing: last success 20 min old fires; a fresh success does not; no metric fires (absent).
+  # WebsocketUpdateCanaryFailing: last success 44 min old fires; a fresh success does not; no metric fires (absent).
   - interval: 1m
     input_series:
       - series: 'dcc_ws_canary_last_success_timestamp_seconds{job="node"}'
-        values: '60x40'
+        values: '60x60'
     alert_rule_test:
-      - eval_time: 30m
+      - eval_time: 45m
         alertname: WebsocketUpdateCanaryFailing
         exp_alerts:
           - exp_labels:
@@ -800,8 +800,8 @@ tests:
               network: testnet
               job: node
             exp_annotations:
-              summary: "No websocket update has been received end to end for 15 min"
-              description: "scripts/ws-update-canary.py has not seen an `update` push through wss://testnet-ws.decentralchain.io for over 15 min (or its metric is missing). Check BPS (BpsDown/BpsLagging), Redis, websocket-api and `systemctl status dcc-ws-canary.timer`."
+              summary: "No websocket update has been received end to end for 35 min"
+              description: "scripts/ws-update-canary.py has not seen an `update` push through wss://testnet-ws.decentralchain.io for over 35 min (or its metric is missing). The heartbeat key is written every 15 min by the LKE canary-transaction CronJob; check it too. Check BPS (BpsDown/BpsLagging), Redis, websocket-api and `systemctl status dcc-ws-canary.timer`."
   - interval: 1m
     input_series:
       - series: 'node_textfile_mtime_seconds{job="node"}'
@@ -815,8 +815,8 @@ tests:
               network: testnet
               job: node
             exp_annotations:
-              summary: "No websocket update has been received end to end for 15 min"
-              description: "scripts/ws-update-canary.py has not seen an `update` push through wss://testnet-ws.decentralchain.io for over 15 min (or its metric is missing). Check BPS (BpsDown/BpsLagging), Redis, websocket-api and `systemctl status dcc-ws-canary.timer`."
+              summary: "No websocket update has been received end to end for 35 min"
+              description: "scripts/ws-update-canary.py has not seen an `update` push through wss://testnet-ws.decentralchain.io for over 35 min (or its metric is missing). The heartbeat key is written every 15 min by the LKE canary-transaction CronJob; check it too. Check BPS (BpsDown/BpsLagging), Redis, websocket-api and `systemctl status dcc-ws-canary.timer`."
 
   # HostSwapExhausted: 495 of 495 MiB used fires; 20% free does not.
   - interval: 1m

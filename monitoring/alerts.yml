@@ -571,7 +571,7 @@ groups:
       # or the collector is stale, which is also a blind spot.
       - alert: WebsocketUpdateCanaryFailing
         expr: |
-          (time() - dcc_ws_canary_last_success_timestamp_seconds{job="node"}) > 900
+          (time() - dcc_ws_canary_last_success_timestamp_seconds{job="node"}) > 2100
           or
           absent(dcc_ws_canary_last_success_timestamp_seconds{job="node"})
         for: 5m
@@ -579,8 +579,8 @@ groups:
           severity: high
           network: testnet
         annotations:
-          summary: "No websocket update has been received end to end for 15 min"
-          description: "scripts/ws-update-canary.py has not seen an `update` push through wss://testnet-ws.decentralchain.io for over 15 min (or its metric is missing). Check BPS (BpsDown/BpsLagging), Redis, websocket-api and `systemctl status dcc-ws-canary.timer`."
+          summary: "No websocket update has been received end to end for 35 min"
+          description: "scripts/ws-update-canary.py has not seen an `update` push through wss://testnet-ws.decentralchain.io for over 35 min (or its metric is missing). The heartbeat key is written every 15 min by the LKE canary-transaction CronJob; check it too. Check BPS (BpsDown/BpsLagging), Redis, websocket-api and `systemctl status dcc-ws-canary.timer`."
 
       # The 1 GB swap was 100% used (495 of 495 MiB) with no alert (2026-11-20).
       - alert: HostSwapExhausted

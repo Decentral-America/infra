@@ -48,6 +48,35 @@ if [ -f /tmp/docker-state-textfile.sh ]; then
   sudo systemctl start dcc-docker-state.service
   rm -f /tmp/docker-state-textfile.sh /tmp/dcc-docker-state.service /tmp/dcc-docker-state.timer
 fi
+# Websocket end-to-end canary (ECO-2103). Installed BEFORE the Prometheus reload below, so the new
+# WebsocketUpdateCanaryFailing rule does not fire on a missing metric. The topic is not a secret; an
+# existing /etc/dcc/ws-canary.env is kept so it can be changed on the host.
+if [ -f /tmp/ws-update-canary.py ]; then
+  sudo install -d -m 0755 /opt/dcc/scripts /etc/dcc /var/lib/node_exporter/textfile
+  sudo install -m 0755 -o root -g root /tmp/ws-update-canary.py /opt/dcc/scripts/ws-update-canary.py
+  sudo install -m 0644 -o root -g root /tmp/dcc-ws-canary.service /etc/systemd/system/dcc-ws-canary.service
+  sudo install -m 0644 -o root -g root /tmp/dcc-ws-canary.timer /etc/systemd/system/dcc-ws-canary.timer
+  if [ ! -f /etc/dcc/ws-canary.env ]; then
+    echo 'WS_CANARY_TOPIC=topic://state/31LAqgqVTLySNCPuYqgLAYhcgS76wvBaLr9/ws_heartbeat' | sudo tee /etc/dcc/ws-canary.env >/dev/null
+    echo 'WS_CANARY_TIMEOUT=1000' | sudo tee -a /etc/dcc/ws-canary.env >/dev/null
+  fi
+  sudo systemctl daemon-reload
+  sudo systemctl enable --now dcc-ws-canary.timer
+  sudo systemctl start --no-block dcc-ws-canary.service
+  rm -f /tmp/ws-update-canary.py /tmp/dcc-ws-canary.service /tmp/dcc-ws-canary.timer
+fi
+
+# Redis + redis-exporter from compose/redis.yml (ECO-2103: noeviction, exporter 1.96.0). `up -d` recreates
+# only a container whose definition changed; the data volume (AOF) is kept. Never --remove-orphans or -v.
+if [ -f /tmp/redis-compose.yml ]; then
+  echo "=== Redis + redis-exporter ==="
+  sudo cp /tmp/redis-compose.yml /opt/dcc/compose/redis.yml
+  REDIS_PASS=$(sudo grep '^REDIS_PASSWORD=' /opt/dcc/secrets/testnet.env | cut -d= -f2-)
+  [ -n "$REDIS_PASS" ] || { echo "ERROR: REDIS_PASSWORD missing in /opt/dcc/secrets/testnet.env"; exit 1; }
+  NETWORK=testnet REDIS_PASSWORD="$REDIS_PASS" docker compose -p redis-testnet -f /opt/dcc/compose/redis.yml up -d --wait --wait-timeout 90
+  unset REDIS_PASS
+  rm -f /tmp/redis-compose.yml
+fi
 rm -f /tmp/prometheus.yml /tmp/alerts.yml /tmp/loki-config.yaml \
       /tmp/config.alloy /tmp/alertmanager.yml /tmp/alert-webhook.py \
       /tmp/loki.yaml /tmp/prometheus.yaml /tmp/loki-compose.yml /tmp/prometheus-compose.yml \
