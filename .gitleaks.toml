@@ -9,6 +9,11 @@ regexTarget = "line"
 regexes = ['''api-key-hash\s*=\s*"[1-9A-HJ-NP-Za-km-z]{32,64}"''']
 
 [[allowlists]]
+description = "The same public api-key hashes as identity values of the network template (ECO-2139)"
+regexTarget = "line"
+regexes = ['''"API_KEY_HASH_(MAIN|GEN_0|GEN_1|VAL_0)": "[1-9A-HJ-NP-Za-km-z]{32,64}"''']
+
+[[allowlists]]
 description = "Grafana public (shared) dashboard access token: a public URL constant by design (admin embed iframe), not a credential"
 regexes = ['''1255a802508eddc1e9e74080cf7b68c8''']
 

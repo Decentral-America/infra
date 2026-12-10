@@ -1,0 +1,26 @@
+{
+  "CHAIN_ID_CHAR": "?",
+  "GENESIS_TIMESTAMP": "1626792946167",
+  "GENESIS_BLOCK_TIMESTAMP": "1626792946167",
+  "GENESIS_BASE_TARGET": "1656",
+  "GENESIS_SIGNATURE": "3o8pqCkFtUCyGQNqik8ZWBns7AwBdtLabPVqnbRLneq4ZEfxNYnCpPfwMXpyrN3UpXQ8YSWUhkgvKgJaewaA1Th",
+  "GENESIS_TRANSACTIONS": [
+    "{ recipient = \"3DUM611HQFwQcCQDQnA5W92Xs219smEHaaP\", amount = 1000000000000000 }",
+    "{ recipient = \"3DYhnLbQUTrd9jKaCzvJx1PULj4GDnAcbYc\", amount = 1000000000000000 }",
+    "{ recipient = \"3Dg7jsTxj1gYp359u1hT7dsg8GZEwhii1Kr\", amount = 3000000000000000 }",
+    "{ recipient = \"3DhKtKgynxyh9K2YrEMLgLBM8AMuLkKdkRn\", amount = 5000000000000000 }"
+  ],
+  "SEED_PEERS": [
+    "\"172.104.251.75:6868\"",
+    "\"172.233.108.19:6868\"",
+    "\"172.233.221.211:6868\"",
+    "\"172.233.221.240:6868\"",
+    "\"172.233.221.185:6868\""
+  ],
+  "MAIN_NODE_IP": "UNSET-MAIN-NODE-IP",
+  "LKE_NODE_IP": "UNSET-LKE-NODE-IP",
+  "API_KEY_HASH_MAIN": "",
+  "API_KEY_HASH_GEN_0": "",
+  "API_KEY_HASH_GEN_1": "",
+  "API_KEY_HASH_VAL_0": ""
+}
