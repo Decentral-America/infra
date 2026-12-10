@@ -86,6 +86,16 @@ jobs:
              done
              echo "=== Prometheus: Loki memory profile over 24h (loki working set, 1h steps) ==="
              curl -s --max-time 20 http://127.0.0.1:9091/api/v1/query_range --data-urlencode "query=dcc_container_memory_usage_bytes{name=\"loki-testnet\"}/1048576" --data-urlencode "start=$(date -d -24hours +%s)" --data-urlencode "end=$(date +%s)" --data-urlencode "step=3600" | python3 -c "import json,sys; [print(\" \".join(\"%.0f\" % float(v[1]) for v in r[\"values\"])) for r in json.load(sys.stdin)[\"data\"][\"result\"]]" 2>/dev/null
+             echo "=== Prometheus: firing and pending alerts ==="
+             curl -s --max-time 10 http://127.0.0.1:9091/api/v1/alerts | python3 -c "import json,sys; [print(a[\"state\"], a[\"labels\"].get(\"alertname\"), a.get(\"activeAt\"), a.get(\"value\")) for a in json.load(sys.stdin)[\"data\"][\"alerts\"]]" 2>/dev/null
+             echo "=== Prometheus: BPS and websocket canary values ==="
+             for q in "dcc_block_height" "bps_last_synced_height" "bps_up" "dcc_ws_canary_success" "time() - dcc_ws_canary_last_success_timestamp_seconds" "time() - dcc_ws_canary_last_run_timestamp_seconds"; do
+               echo "# $q"
+               curl -s --max-time 10 http://127.0.0.1:9091/api/v1/query --data-urlencode "query=$q" | python3 -c "import json,sys; [print(r[\"metric\"].get(\"job\"), r[\"value\"][1]) for r in json.load(sys.stdin)[\"data\"][\"result\"]]" 2>/dev/null
+             done
+             echo "=== Websocket canary timer and last runs ==="
+             systemctl is-active dcc-ws-canary.timer
+             sudo -n journalctl -u dcc-ws-canary.service -n 15 --no-pager 2>/dev/null | cut -c1-300
              echo "=== Alertmanager delivery failures (by integration/reason) ==="
              curl -s --max-time 10 http://127.0.0.1:9093/metrics 2>/dev/null | grep -E "^alertmanager_notifications(_failed)?_total" | grep -E "webhook|email" | grep -v " 0$"
              for c in alertmanager-testnet alert-webhook-testnet; do
