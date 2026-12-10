@@ -79,7 +79,9 @@ jobs:
           # digest a testnet pin ever pointed at (pin-node-image-digest.yml tags it
           # testnet-pinned-<rev>). Without that, the live pinned digest became untagged on the next
           # build and was deleted here: 0346f624, e2806d3c and 9283525c are all gone.
-          exclude-tags:  'latest,buildcache,testnet-pinned-*,stagenet-pinned-*,mainnet-pinned-*'
+          # Release versions (1.8.4) are kept too: a pinned release may carry no *-pinned-* tag, because
+          # this repo's token cannot always write to a package it does not own (ECO-2112).
+          exclude-tags:  'latest,buildcache,testnet-pinned-*,stagenet-pinned-*,mainnet-pinned-*,*.*.*'
           # Delete all untagged (dangling) image layers — these accumulate
           # with every build-push and have no referencing tag.
           delete-untagged: true
