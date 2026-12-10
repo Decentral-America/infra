@@ -109,10 +109,10 @@ services:
 
   # Prometheus metrics for Redis — scraped by compose/prometheus.yml at
   # redis-exporter:9121. Bound to loopback only, same perimeter as redis itself.
-  # v1.92.1 — latest as of 2026-09-29; tracks upstream Redis feature additions.
+  # v1.96.0 (ECO-2104, released 2026-10-24); tracks upstream Redis feature additions.
   # Renovate keeps this SHA current (docker-compose manager, pinDigests).
   redis-exporter:
-    image: oliver006/redis_exporter:v1.92.1-alpine@sha256:f6f0528b12a26d2f89d73d74dd323005022142c7f7bde939f7bbba9adde48fce
+    image: oliver006/redis_exporter:v1.96.0-alpine@sha256:eb537c034777c1925754575676716246ab380e762b8b9aa761634fb6a23a6957
     container_name: "redis-exporter-${NETWORK:-mainnet}"
     restart: unless-stopped
     depends_on:
