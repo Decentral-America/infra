@@ -96,6 +96,10 @@ jobs:
              echo "=== Websocket canary timer and last runs ==="
              systemctl is-active dcc-ws-canary.timer
              sudo -n journalctl -u dcc-ws-canary.service -n 15 --no-pager 2>/dev/null | cut -c1-300
+             echo "=== BPS consumer logs (secrets redacted) ==="
+             docker logs blockchain-postgres-sync-testnet --since 14h 2>&1 | grep -iE "error|warn|panic|redis|fail|disconnect" | sed -E "s#(://[^:/ ]*:)[^@ ]+@#\1[REDACTED]@#g; s/(password|token|secret)([=: ]+)[^ \",]+/\1\2[REDACTED]/Ig" | cut -c1-400 | tail -20
+             echo "--- last lines"
+             docker logs blockchain-postgres-sync-testnet --tail 8 2>&1 | sed -E "s#(://[^:/ ]*:)[^@ ]+@#\1[REDACTED]@#g; s/(password|token|secret)([=: ]+)[^ \",]+/\1\2[REDACTED]/Ig" | cut -c1-400
              echo "=== Alertmanager delivery failures (by integration/reason) ==="
              curl -s --max-time 10 http://127.0.0.1:9093/metrics 2>/dev/null | grep -E "^alertmanager_notifications(_failed)?_total" | grep -E "webhook|email" | grep -v " 0$"
              for c in alertmanager-testnet alert-webhook-testnet; do
