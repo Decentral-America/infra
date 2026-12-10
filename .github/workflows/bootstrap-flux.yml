@@ -8,7 +8,8 @@
 #
 # Required secrets (repo-level):
 #   LINODE_TOKEN    — Linode API token
-#   AGE_KEY_testnet — age private key for sops-age in-cluster secret
+#   AGE_KEY_<network> — age private key for sops-age in-cluster secret
+#   FLUX_DEPLOY_KEY_<network> — SSH deploy key Flux pulls with
 #   GITHUB_TOKEN    — auto-provided; used only for gh CLI (deploy-key add)
 # ──────────────────────────────────────────────────────────────────────────────
 
@@ -22,8 +23,7 @@ on:
         required: true
         default: 'testnet'
         type: choice
-        options:
-          - testnet
+        options: [testnet, stagenet, mainnet]
 
 permissions:
   contents: write
@@ -46,6 +46,12 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
           persist-credentials: false
 
+      - name: Resolve network (refuses unknown or not-set-up networks)
+        id: net
+        env:
+          NETWORK: ${{ inputs.network }}
+        run: ./scripts/resolve-network.sh "$NETWORK" --deploy 'clusters/{net}/kustomization.yaml' >> "$GITHUB_OUTPUT"
+
       - name: Install Flux CLI
         env:
           FLUX_VERSION: '2.9.5'
@@ -64,10 +70,12 @@ jobs:
       - name: Download kubeconfig from Linode API
         env:
           LINODE_TOKEN: ${{ secrets.LINODE_TOKEN }}
+          LKE_LABEL: ${{ steps.net.outputs.lke_label }}
         run: |
           CLUSTER_ID=$(curl -s -H "Authorization: Bearer $LINODE_TOKEN" \
             "https://api.linode.com/v4/lke/clusters" | \
-            jq -r '.data[] | select(.label=="dcc-peer-${{ inputs.network }}") | .id')
+            jq -r --arg l "$LKE_LABEL" '.data[] | select(.label==$l) | .id')
+          [[ -n "$CLUSTER_ID" ]] || { echo "::error::LKE cluster ${LKE_LABEL} not found"; exit 1; }
           echo "Cluster ID: $CLUSTER_ID"
           RAW=$(curl -s -H "Authorization: Bearer $LINODE_TOKEN" \
             -H "Content-Type: application/json" -X GET \
@@ -82,17 +90,19 @@ jobs:
 
       - name: Load pre-provisioned Flux deploy key
         env:
-          FLUX_DEPLOY_KEY: ${{ secrets.FLUX_DEPLOY_KEY_testnet }}
+          FLUX_DEPLOY_KEY: ${{ inputs.network == 'testnet' && secrets.FLUX_DEPLOY_KEY_testnet || inputs.network == 'stagenet' && secrets.FLUX_DEPLOY_KEY_stagenet || inputs.network == 'mainnet' && secrets.FLUX_DEPLOY_KEY_mainnet || '' }}
         run: |
           # Key is pre-registered as deploy key on the repo (admin op done once).
-          # Stored as FLUX_DEPLOY_KEY_testnet GitHub secret.
+          # Stored as FLUX_DEPLOY_KEY_<network> GitHub secret.
+          [[ -n "$FLUX_DEPLOY_KEY" ]] || { echo "::error::no Flux deploy key secret for this network"; exit 1; }
           echo "$FLUX_DEPLOY_KEY" > /tmp/flux-deploy-key
           chmod 600 /tmp/flux-deploy-key
 
       - name: Pre-provision flux-system namespace and sops-age secret
         env:
-          AGE_KEY: ${{ secrets.AGE_KEY_testnet }}
+          AGE_KEY: ${{ inputs.network == 'testnet' && secrets.AGE_KEY_testnet || inputs.network == 'stagenet' && secrets.AGE_KEY_stagenet || inputs.network == 'mainnet' && secrets.AGE_KEY_mainnet || '' }}
         run: |
+          [[ -n "$AGE_KEY" ]] || { echo "::error::no age key secret for this network"; exit 1; }
           kubectl create namespace flux-system --dry-run=client -o yaml | kubectl apply -f -
           kubectl create secret generic sops-age \
             --namespace=flux-system \

@@ -1,5 +1,5 @@
 name: Update Caddy
-# Renders the Caddyfile with scripts/render-caddyfile.sh: domains from terraform/testnet.tfvars,
+# Renders the Caddyfile with scripts/render-caddyfile.sh: domains from terraform/<network>.tfvars,
 # MAIN_NODE_REST_API_KEY from SOPS, the admin-e2e bypass key from the secret store. The output is
 # validated with the exact caddy-ratelimit image pinned in compose/caddy.yml (stock Caddy lacks
 # the rate_limit module). Then, with dry_run, prints a key-masked diff against the live file and
@@ -8,10 +8,11 @@ on:
   workflow_dispatch:
     inputs:
       network:
+        description: 'Target network'
         required: true
         default: 'testnet'
         type: choice
-        options: [testnet]
+        options: [testnet, stagenet, mainnet]
       dry_run:
         description: 'Only print a diff (keys masked) against the live Caddyfile; change nothing'
         required: false
@@ -21,14 +22,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: update-caddy
+  group: update-caddy-${{ inputs.network }}
   cancel-in-progress: false
 jobs:
   update:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # Only testnet is selectable today (ungated by policy); wiring this now
-    # means adding stagenet/mainnet to the choice list later is safe by default.
+    # stagenet/mainnet environments require release-approvers; testnet is ungated.
     environment: ${{ inputs.network }}
 
     steps:
@@ -37,20 +37,27 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Resolve network (refuses unknown or not-set-up networks)
+        id: net
+        env:
+          NETWORK: ${{ inputs.network }}
+        run: ./scripts/resolve-network.sh "$NETWORK" --deploy 'terraform/{net}.tfvars' 'secrets/{net}.env' >> "$GITHUB_OUTPUT"
+
       - name: Set up SSH (pinned host key)
         env:
-          DEPLOY_KEY:  ${{ secrets.TESTNET_DEPLOY_SSH_KEY }}
-          DEPLOY_HOST: ${{ secrets.TESTNET_DEPLOY_HOST }}
+          DEPLOY_KEY:  ${{ inputs.network == 'testnet' && secrets.TESTNET_DEPLOY_SSH_KEY || inputs.network == 'stagenet' && secrets.STAGENET_DEPLOY_SSH_KEY || inputs.network == 'mainnet' && secrets.MAINNET_DEPLOY_SSH_KEY || '' }}
+          DEPLOY_HOST: ${{ inputs.network == 'testnet' && secrets.TESTNET_DEPLOY_HOST || inputs.network == 'stagenet' && secrets.STAGENET_DEPLOY_HOST || inputs.network == 'mainnet' && secrets.MAINNET_DEPLOY_HOST || '' }}
         run: ./scripts/ssh-setup.sh "$DEPLOY_HOST"
 
       - name: Render, validate and diff the Caddyfile
         env:
           SOPS_AGE_KEY:   ${{ secrets.AGE_SECRET_KEY }}
-          NETWORK:        ${{ inputs.network }}
+          NETWORK:        ${{ steps.net.outputs.network }}
+          TFVARS:         ${{ steps.net.outputs.tfvars }}
           E2E_BYPASS_KEY: ${{ secrets.E2E_RATE_LIMIT_BYPASS_KEY }}
-          SELF_IP:        ${{ secrets.TESTNET_DEPLOY_HOST }}
-          DEPLOY_HOST:    ${{ secrets.TESTNET_DEPLOY_HOST }}
-          DEPLOY_USER:    ${{ secrets.TESTNET_DEPLOY_USER }}
+          SELF_IP:        ${{ inputs.network == 'testnet' && secrets.TESTNET_DEPLOY_HOST || inputs.network == 'stagenet' && secrets.STAGENET_DEPLOY_HOST || inputs.network == 'mainnet' && secrets.MAINNET_DEPLOY_HOST || '' }}
+          DEPLOY_HOST:    ${{ inputs.network == 'testnet' && secrets.TESTNET_DEPLOY_HOST || inputs.network == 'stagenet' && secrets.STAGENET_DEPLOY_HOST || inputs.network == 'mainnet' && secrets.MAINNET_DEPLOY_HOST || '' }}
+          DEPLOY_USER:    ${{ inputs.network == 'testnet' && secrets.TESTNET_DEPLOY_USER || inputs.network == 'stagenet' && secrets.STAGENET_DEPLOY_USER || inputs.network == 'mainnet' && secrets.MAINNET_DEPLOY_USER || '' }}
         run: |
           set -euo pipefail
           SOPS_VERSION="v3.13.3"
@@ -67,7 +74,7 @@ jobs:
           export NODE_API_KEY E2E_BYPASS_KEY SELF_IP
           # The rendered file embeds both keys: keep every runner-local copy owner-only.
           umask 077
-          bash scripts/render-caddyfile.sh terraform/testnet.tfvars > /tmp/Caddyfile
+          bash scripts/render-caddyfile.sh "$TFVARS" > /tmp/Caddyfile
           echo "Caddyfile rendered ($(wc -l < /tmp/Caddyfile) lines)"
 
           IMG=$(grep -oE 'ghcr.io/decentral-america/caddy-ratelimit@sha256:[0-9a-f]{64}' compose/caddy.yml)
@@ -92,13 +99,13 @@ jobs:
       - name: Install Caddyfile + compose file and reload Caddy
         if: ${{ !inputs.dry_run }}
         env:
-          DEPLOY_HOST: ${{ secrets.TESTNET_DEPLOY_HOST }}
-          DEPLOY_USER: ${{ secrets.TESTNET_DEPLOY_USER }}
+          DEPLOY_HOST: ${{ inputs.network == 'testnet' && secrets.TESTNET_DEPLOY_HOST || inputs.network == 'stagenet' && secrets.STAGENET_DEPLOY_HOST || inputs.network == 'mainnet' && secrets.MAINNET_DEPLOY_HOST || '' }}
+          DEPLOY_USER: ${{ inputs.network == 'testnet' && secrets.TESTNET_DEPLOY_USER || inputs.network == 'stagenet' && secrets.STAGENET_DEPLOY_USER || inputs.network == 'mainnet' && secrets.MAINNET_DEPLOY_USER || '' }}
           NETWORK:     ${{ inputs.network }}
         run: |
           set -euo pipefail
           # Stream the Caddyfile over stdin: it never lands in /tmp on the VPS. It is a single-file
-          # bind mount into caddy-testnet, so it must be rewritten IN PLACE (same inode): `install`
+          # bind mount into caddy-<network>, so it must be rewritten IN PLACE (same inode): `install`
           # unlinks and recreates the target, which would leave the container on the old file.
           # Fail-safe: stage to a 0600 temp, verify its sha256 against the runner's rendered file,
           # and only then overwrite the live file in place (`cat >` truncates + rewrites, same inode).
