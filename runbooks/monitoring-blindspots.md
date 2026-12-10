@@ -31,20 +31,18 @@ pass 80% or before mainnet, which needs at least two nodes. Consequence: a node 
 testnet LKE side down (Scenario A in `clusters/testnet/RUNBOOK.md`). Owner can override; the change is
 `terraform/lke.tf` node count (not done here: needs a plan/apply).
 
-## Live steps (not done in this change)
+## Live steps
 
-1. Deploy: `deploy-monitoring-stack.yml` ships `alerts.yml`; reload Prometheus. Redeploy Redis for `noeviction`.
-2. Install the canary on the VPS: copy `scripts/ws-update-canary.py` to `/opt/dcc/scripts/`, the two systemd
-   units to `/etc/systemd/system/`, create `/etc/dcc/ws-canary.env` with
-   `WS_CANARY_TOPIC=topic://state/<address>/<key>` (a key that changes at least every few minutes),
-   `systemctl enable --now dcc-ws-canary.timer`.
+1. `deploy-monitoring-stack.yml` installs the websocket canary (script, systemd units, `/etc/dcc/ws-canary.env`)
+   before reloading Prometheus, and recreates Redis / redis-exporter when `compose/redis.yml` changed.
+2. The canary topic is the `ws_heartbeat` data entry that the `canary-transaction` CronJob writes every 15 min,
+   so the alert threshold is 35 min (two missed beats).
 3. Test-fire each alert once (acceptance): post a synthetic alert to Alertmanager on the VPS, for example
    `curl -XPOST 127.0.0.1:9093/api/v2/alerts -H 'Content-Type: application/json' -d '[{"labels":{"alertname":"HostSwapExhausted","severity":"warning","network":"testnet"}}]'`,
    confirm the `[ALERT]` GitHub issue opens, then let it resolve and confirm it auto-closes. For the canary,
-   also stop `dcc-ws-canary.timer` for 20 min. Record the issue and run links in the ticket.
+   also stop `dcc-ws-canary.timer` for 40 min. Record the issue and run links in the ticket.
 
 ## Follow-ups
 
-- BPS must export `bps_redis_publish_errors_total` (increment where `publisher.rs` logs "Redis SET/PUBLISH
-  failed"); until then `BpsRedisPublishErrors` has no series and cannot fire.
-- Merge note: ECO-2104 deletes waivers from `.trivyignore.thirdparty`, which this change dates; keep the `exp:` suffix.
+- `bps_redis_publish_errors_total` is in DecentralChain PR 162 (merged); `BpsRedisPublishErrors` has no series
+  until a BPS image with it is deployed.

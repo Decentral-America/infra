@@ -102,7 +102,10 @@ jobs:
             monitoring/scripts/deploy-monitoring.sh lke-chain.json \
             scripts/docker-state-textfile.sh \
             monitoring/systemd/dcc-docker-state.service monitoring/systemd/dcc-docker-state.timer \
+            scripts/ws-update-canary.py \
+            monitoring/systemd/dcc-ws-canary.service monitoring/systemd/dcc-ws-canary.timer \
             "${SSH_USER}@${SSH_HOST}:/tmp/"
+          scp compose/redis.yml "${SSH_USER}@${SSH_HOST}:/tmp/redis-compose.yml"
           scp \
             monitoring/datasources/loki.yaml \
             monitoring/datasources/prometheus.yaml \

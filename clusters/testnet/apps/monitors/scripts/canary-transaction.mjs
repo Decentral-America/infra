@@ -3,7 +3,7 @@
 // Exit 0 = confirmed; 1 = failed; 3 = canary wallet unfunded (its own alert, issue #148).
 // Env: DCC_CANARY_SEED. Runs in the LKE `canary-transaction` CronJob and, manually, from
 // .github/workflows/canary-transaction.yml.
-import { transfer, broadcast, waitForTx } from '@decentralchain/transactions';
+import { data, transfer, broadcast, waitForTx } from '@decentralchain/transactions';
 import { address } from '@decentralchain/ts-lib-crypto';
 
 const API_BASE = 'https://testnet-node.decentralchain.io/';
@@ -45,6 +45,16 @@ try {
   const confirmed = await waitForTx(tx.id, { apiBase: API_BASE, timeout: 120_000 });
   const latencyMs = Date.now() - start;
   console.log(`Canary tx ${tx.id} confirmed at height ${confirmed.height} in ${latencyMs}ms`);
+  // Heartbeat for the websocket canary (scripts/ws-update-canary.py, ECO-2103): nothing else on testnet
+  // changes a state key often enough. A failure here is not a failed transaction canary; the missing
+  // update raises WebsocketUpdateCanaryFailing.
+  try {
+    const beat = data({ data: [{ key: 'ws_heartbeat', type: 'integer', value: start }], chainId: CHAIN_ID }, SEED);
+    await broadcast(beat, API_BASE);
+    console.log(`Websocket heartbeat ${beat.id} broadcast`);
+  } catch (err) {
+    console.error(`Websocket heartbeat failed: ${err?.message ?? err}`);
+  }
   process.exit(0);
 } catch (err) {
   console.error(`Canary tx failed: ${err?.message ?? err}`);
