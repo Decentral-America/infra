@@ -58,6 +58,7 @@ jobs:
           NODE_IMAGE=$(grep '^NODE_SCALA_IMAGE=' node-config/testnet/vps-image.env | cut -d= -f2- | cut -d' ' -f1)
           docker run -d --name node --network host \
             -e DCC_NETWORK=testnet -e DCC_HEAP_SIZE=2g -e DCC_REST_API_BIND=127.0.0.1 \
+            -e DCC_WALLET_PASSWORD="$SCRATCH_PASSWORD" \
             -v "$RUNNER_TEMP/dcc.conf:/etc/dcc/dcc.conf:ro" \
             -v "$PWD/plugins/testnet:/usr/share/dcc/lib/plugins:ro" \
             "$NODE_IMAGE"
@@ -65,6 +66,7 @@ jobs:
             H=$(curl -fsS -m 5 http://127.0.0.1:6869/blocks/height | tr -dc 0-9 || true)
             echo "node height ${H:-none}"
             [ "${H:-0}" -gt 3000 ] && exit 0
+            [ "$(docker inspect -f '{{.State.Running}}' node)" = true ] || break
             sleep 10
           done
           docker logs --tail 60 node
