@@ -1,0 +1,151 @@
+name: BPS reset rehearsal
+
+# Runs the "Full reset" of runbooks/reset-bps-testnet.md on a throwaway copy (ECO-2118):
+# a scratch Postgres and Redis on the runner, and a non-mining testnet node that syncs from
+# the public testnet node. It touches no host. The scratch database is filled by BPS itself
+# before the reset, in place of the R2 dump, which needs storage credentials.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/bps-reset-rehearsal.yml
+
+permissions:
+  contents: read
+
+env:
+  BPS_IMAGE: ghcr.io/decentral-america/blockchain-postgres-sync:00d378e701a0b13c2202a9aca1662622aa722e61
+  POSTGRES_IMAGE: postgres:18-alpine
+  REDIS_IMAGE: redis:8.10-alpine@sha256:3811787313eba226a2ef38658c6ccb91cd5e110edc89c37767de373120a0e5a0
+  # Not secrets: the scratch services listen on the runner's loopback and die with the job.
+  SCRATCH_PASSWORD: scratch-only
+  DB: bps_testnet
+  OWNER: dcc
+
+jobs:
+  rehearsal:
+    name: Full reset on a scratch copy
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Start scratch Postgres and Redis
+        run: |
+          docker run -d --name postgres --network host -e POSTGRES_PASSWORD="$SCRATCH_PASSWORD" "$POSTGRES_IMAGE" -c listen_addresses=127.0.0.1
+          docker run -d --name redis-testnet --network host -e REDISCLI_AUTH="$SCRATCH_PASSWORD" "$REDIS_IMAGE" redis-server --bind 127.0.0.1 --requirepass "$SCRATCH_PASSWORD"
+          for _ in $(seq 60); do docker exec postgres pg_isready -h 127.0.0.1 -U postgres && break; sleep 2; done
+          for ROLE in "$OWNER" dcc_ro dcc_pairs; do
+            docker exec postgres psql -U postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE $ROLE LOGIN PASSWORD '$SCRATCH_PASSWORD';"
+          done
+          docker exec postgres psql -U postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"$DB\" OWNER \"$OWNER\";"
+
+      - name: Start a non-mining testnet node
+        run: |
+          # The VPS node is the one others dial, so its config has no peers. Turn it into a follower.
+          sed -E \
+            -e '/declared-address/d' \
+            -e 's/known-peers *= *\[\]/known-peers = ["50.116.30.244:6868"]/' \
+            -e '/^ *miner *\{/,/\}/ s/enable *= *yes/enable = no/' \
+            -e '/self-commit-to-generation/d' \
+            node-config/testnet/dcc.conf > "$RUNNER_TEMP/dcc.conf"
+          grep -q 'known-peers = \["50.116.30.244:6868"\]' "$RUNNER_TEMP/dcc.conf"
+          chmod 644 "$RUNNER_TEMP/dcc.conf"
+          NODE_IMAGE=$(grep '^NODE_SCALA_IMAGE=' node-config/testnet/vps-image.env | cut -d= -f2- | cut -d' ' -f1)
+          docker run -d --name node --network host \
+            -e DCC_NETWORK=testnet -e DCC_HEAP_SIZE=2g -e DCC_REST_API_BIND=127.0.0.1 \
+            -v "$RUNNER_TEMP/dcc.conf:/etc/dcc/dcc.conf:ro" \
+            -v "$PWD/plugins/testnet:/usr/share/dcc/lib/plugins:ro" \
+            "$NODE_IMAGE"
+          for _ in $(seq 90); do
+            H=$(curl -fsS -m 5 http://127.0.0.1:6869/blocks/height | tr -dc 0-9 || true)
+            echo "node height ${H:-none}"
+            [ "${H:-0}" -gt 3000 ] && exit 0
+            sleep 10
+          done
+          docker logs --tail 60 node
+          exit 1
+
+      - name: Fill the scratch database with BPS
+        run: |
+          cat > "$RUNNER_TEMP/bps.env" <<EOF
+          BPS_BLOCKCHAIN_UPDATES_URL=http://127.0.0.1:6881
+          BPS_CHAIN_ID=33
+          BPS_REDIS_URL=redis://:${SCRATCH_PASSWORD}@127.0.0.1:6379
+          BPS_STARTING_HEIGHT=1
+          BIND_ADDR=127.0.0.1
+          POSTGRES__HOST=127.0.0.1
+          POSTGRES__PORT=5432
+          POSTGRES__USER=${OWNER}
+          POSTGRES__PASSWORD=${SCRATCH_PASSWORD}
+          POSTGRES__DATABASE=${DB}
+          EOF
+          docker run -d --name blockchain-postgres-sync-testnet --network host --env-file "$RUNNER_TEMP/bps.env" "$BPS_IMAGE"
+          for _ in $(seq 60); do
+            H=$(docker exec postgres psql -U postgres -d "$DB" -tAc "select max(height) from blocks_microblocks" 2>/dev/null || true)
+            echo "indexed height ${H:-none}"
+            [ "${H:-0}" -gt 1000 ] && break
+            sleep 10
+          done
+          [ "${H:-0}" -gt 1000 ] || { docker logs --tail 60 blockchain-postgres-sync-testnet; exit 1; }
+          # Stand-ins for the dead chain's keys, plus one key the flush must leave alone.
+          docker exec redis-testnet redis-cli set 'topic://state/3MScratch/key with spaces' 1
+          docker exec redis-testnet redis-cli sadd 'topic://state-index/3MScratch' 'key with spaces'
+          docker exec redis-testnet redis-cli set 'faucet:unrelated' keep
+
+      - name: Steps 2 and 3, stop the writer and keep a dump
+        run: |
+          docker stop blockchain-postgres-sync-testnet
+          docker exec postgres sh -c "pg_dump -U postgres -Fc '$DB' > /tmp/$DB.dump && ls -l /tmp/$DB.dump"
+
+      - name: Step 4, drop and recreate the database, then flush the BPS keys
+        run: |
+          docker exec postgres psql -U postgres -v ON_ERROR_STOP=1 \
+            -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE);" \
+            -c "CREATE DATABASE \"$DB\" OWNER \"$OWNER\";"
+          for PAT in 'topic://state/*' 'topic://state-index/*'; do
+            docker exec redis-testnet sh -c \
+              "redis-cli --scan --pattern '$PAT' | while IFS= read -r k; do printf '%s\\0' \"\$k\"; done | xargs -0 -r -n 500 redis-cli unlink" \
+              | awk '{n+=$1} END {print "'"$PAT"': unlinked " n+0 " keys"}'
+          done
+          LEFT=$(docker exec redis-testnet redis-cli --scan --pattern 'topic://state*')
+          [ -z "$LEFT" ] || { echo "state keys left: $LEFT"; exit 1; }
+          [ "$(docker exec redis-testnet redis-cli get faucet:unrelated)" = keep ]
+          echo "state keys gone, unrelated key kept"
+
+      - name: Step 5, start BPS and read its log
+        run: |
+          SINCE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          docker start blockchain-postgres-sync-testnet
+          sleep 20
+          docker logs --since "$SINCE" blockchain-postgres-sync-testnet > "$RUNNER_TEMP/bps.log" 2>&1
+          grep -E 'schema migrations up to date|Start fetching updates from height' "$RUNNER_TEMP/bps.log" | head
+          grep -q 'schema migrations up to date' "$RUNNER_TEMP/bps.log"
+          grep -qE 'Start fetching updates from height 1($|[^0-9])' "$RUNNER_TEMP/bps.log"
+
+      - name: Verify caught up
+        run: |
+          indexed() { docker exec postgres psql -U postgres -d "$DB" -tAc "select max(height) from blocks_microblocks"; }
+          node_height() { curl -fsS -m 5 http://127.0.0.1:6869/blocks/height | tr -dc 0-9; }
+          metric() { curl -fsS -m 5 http://127.0.0.1:9090/metrics | awk '/^bps_last_synced_height/ {printf "%d", $2}'; }
+          for _ in $(seq 60); do
+            A=$(indexed); sleep 60
+            B=$(indexed); N=$(node_height); M=$(metric)
+            echo "indexed $A -> $B, node $N, bps_last_synced_height $M"
+            if [ "$B" -gt "$A" ] && [ $((N - B)) -lt 20 ] && [ $((N - M)) -lt 20 ]; then
+              echo "caught up"
+              exit 0
+            fi
+          done
+          docker logs --tail 60 blockchain-postgres-sync-testnet
+          exit 1
+
+      - name: Container logs on failure
+        if: failure()
+        run: |
+          docker logs --tail 80 node || true
+          docker logs --tail 80 blockchain-postgres-sync-testnet || true
