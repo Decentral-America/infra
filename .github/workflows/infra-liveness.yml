@@ -151,3 +151,15 @@ jobs:
           else
             gh issue comment "$N" -R "$GITHUB_REPOSITORY" --body "Still failing: $RUN_URL"
           fi
+
+      - name: Close the alert issue once the check passes
+        if: ${{ success() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          TITLE="[ALERT] InfraLiveness: testnet liveness, alerting deadman or Flux check failed"
+          for N in $(gh issue list -R "$GITHUB_REPOSITORY" --search "\"$TITLE\" in:title" --state open --json number -q '.[].number'); do
+            gh issue close "$N" -R "$GITHUB_REPOSITORY" --comment "Resolved: the liveness check passed. $RUN_URL"
+          done
