@@ -2,8 +2,9 @@ name: BPS reset rehearsal
 
 # Runs the "Full reset" of runbooks/reset-bps-testnet.md on a throwaway copy (ECO-2118):
 # a scratch Postgres and Redis on the runner, and a non-mining testnet node that syncs from
-# the public testnet node. It touches no host. The scratch database is filled by BPS itself
-# before the reset, in place of the R2 dump, which needs storage credentials.
+# the public testnet node (read-only peering with 50.116.30.244:6868; it uses no secrets and
+# changes nothing on any host). The scratch database is filled by BPS itself before the
+# reset, in place of the R2 dump, which needs storage credentials.
 
 on:
   workflow_dispatch:
@@ -54,6 +55,8 @@ jobs:
             -e '/self-commit-to-generation/d' \
             node-config/testnet/dcc.conf > "$RUNNER_TEMP/dcc.conf"
           grep -q 'known-peers = \["50.116.30.244:6868"\]' "$RUNNER_TEMP/dcc.conf"
+          # The scratch node must never mine: the first `enable` inside `miner { }` has to be `no`.
+          awk '/^ *miner *\{/ {f=1} f && /enable/ {print; exit}' "$RUNNER_TEMP/dcc.conf" | grep -qE 'enable *= *no'
           chmod 644 "$RUNNER_TEMP/dcc.conf"
           NODE_IMAGE=$(grep '^NODE_SCALA_IMAGE=' node-config/testnet/vps-image.env | cut -d= -f2- | cut -d' ' -f1)
           docker run -d --name node --network host \
@@ -132,19 +135,30 @@ jobs:
       - name: Verify caught up
         run: |
           indexed() { docker exec postgres psql -U postgres -d "$DB" -tAc "select max(height) from blocks_microblocks"; }
-          node_height() { curl -fsS -m 5 http://127.0.0.1:6869/blocks/height | tr -dc 0-9; }
-          metric() { curl -fsS -m 5 http://127.0.0.1:9090/metrics | awk '/^bps_last_synced_height/ {printf "%d", $2}'; }
+          node_height() { curl -fsS -m 5 http://127.0.0.1:6869/blocks/height | tr -dc 0-9 || true; }
+          metric() { curl -fsS -m 5 http://127.0.0.1:9090/metrics | awk '/^bps_last_synced_height/ {printf "%d", $2}' || true; }
+          num() { [[ "$1" =~ ^[0-9]+$ ]]; }
           for _ in $(seq 60); do
-            A=$(indexed); sleep 60
+            A=$(indexed); MA=$(metric); sleep 60
             B=$(indexed); N=$(node_height); M=$(metric)
-            echo "indexed $A -> $B, node $N, bps_last_synced_height $M"
-            if [ "$B" -gt "$A" ] && [ $((N - B)) -lt 20 ] && [ $((N - M)) -lt 20 ]; then
+            echo "indexed $A -> $B, node ${N:-none}, bps_last_synced_height ${MA:-none} -> ${M:-none}"
+            # Every number must exist; the indexed height and the metric must both have risen.
+            if num "$A" && num "$B" && num "$N" && num "$MA" && num "$M" \
+              && [ "$B" -gt "$A" ] && [ "$M" -gt "$MA" ] && [ $((N - B)) -ge 0 ] && [ $((N - B)) -lt 20 ] && [ $((N - M)) -ge 0 ] && [ $((N - M)) -lt 20 ]; then
               echo "caught up"
               exit 0
             fi
           done
           docker logs --tail 60 blockchain-postgres-sync-testnet
           exit 1
+
+      - name: Warnings and errors BPS logged during the run
+        if: always()
+        run: |
+          echo "Warnings and errors since the container first started:"
+          docker logs blockchain-postgres-sync-testnet 2>&1 | grep -E '"level":"(WARN|ERROR)"' | cut -c1-300 || echo "none"
+          echo "Start fetching lines:"
+          docker logs blockchain-postgres-sync-testnet 2>&1 | grep 'Start fetching updates' | cut -c1-200
 
       - name: Container logs on failure
         if: failure()
