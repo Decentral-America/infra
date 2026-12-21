@@ -153,22 +153,30 @@ live host: scratch Postgres 18 and Redis, a non-mining testnet node that syncs f
 and the BPS image. Run it again after any change to the steps above:
 `gh workflow run bps-reset-rehearsal.yml`.
 
-It differs from the VPS procedure in four ways:
+It differs from the VPS procedure in five ways:
 
 - The scratch database is filled by BPS itself before the reset, not restored from the R2 dump. Restoring
   that dump is therefore **not** covered.
 - Postgres is a container, so `psql` and `pg_dump` run through `docker exec`, not `sudo -u postgres`.
 - `data-service` is not run, so [Bring the reader back](#bring-the-reader-back) is not covered.
 - The database and role names are fixed in the workflow; step 1 (reading them from the env file) is not run.
+- BPS is started with `docker run` and a hand-written env file, not `compose/blockchain-postgres-sync.yml`, so
+  the compose file's `BPS_STARTING_HEIGHT: "1"` pin is not exercised (the workflow sets 1 itself).
 
-### Result, 2026-12-11 (run 48683517463, BPS `00d378e7`)
+### Result, 2026-12-21 (run 50861685364, BPS `00d378e7`)
 
-- Step 4: `topic://state/*: unlinked 59 keys`, `topic://state-index/*: unlinked 14 keys`; no state key left,
+- Step 4: `topic://state/*: unlinked 117 keys`, `topic://state-index/*: unlinked 26 keys`; no state key left,
   the unrelated key kept.
-- Step 5: `schema migrations up to date`, then `Start fetching updates from height 1`. The consumer
-  re-subscribed once, 3 s later, from height 7936, with no warning or error.
-- Verify caught up: passed about 12 minutes after the restart, with the database, the node and
-  `bps_last_synced_height` all at 223945.
+- Step 5: `schema migrations up to date` (newest migration `20261202000001`), then
+  `Start fetching updates from height 1`.
+- Expect one stream restart right after every BPS start while the node is still syncing: the node closes the
+  gRPC stream (`ERROR updates source stopped with error: StreamError("gRPC stream closed by server")`), BPS logs
+  `WARN updates stream lost, resubscribing` (`retry_in` 1s) and logs `Start fetching updates from height N` again,
+  from the height it had stored. It happened once after the first start and once after the reset, and the index
+  carried on both times. The cause on the node side is not known; do not read it as a failure unless it repeats.
+- Verify caught up: passed about 8 minutes after the restart, with the indexed height, the node and
+  `bps_last_synced_height` all at 254201, and the indexed height and the metric rising between samples. The
+  first rehearsal (run 48683517463, 2026-12-11) gave the same result at 223945.
 
 ## Not covered / open
 
