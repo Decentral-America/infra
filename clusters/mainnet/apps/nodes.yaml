@@ -84,6 +84,7 @@ data:
       miner {
         enable = yes
         quorum = 1
+        self-commit-to-generation = yes
       }
 
       rest-api {
@@ -182,6 +183,7 @@ data:
       miner {
         enable = yes
         quorum = 1
+        self-commit-to-generation = yes
       }
 
       rest-api {
@@ -280,6 +282,7 @@ data:
       miner {
         enable = yes
         quorum = 1
+        self-commit-to-generation = yes
       }
 
       rest-api {
@@ -320,7 +323,7 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/config: "428f035108eb0037e4e389087bdf313e5165d3d2578669865991313e0ac65a61"
+        checksum/config: "e137c0d64cb9a2f15244f68f1732ee2a3271915bff47cd10c6dadc9dc32d4b98"
       labels:
         app: dcc-gen-0
         role: generator
@@ -449,7 +452,7 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/config: "716eebaccc8382f3e5bfd75dd58340cbd9318e8fa71c2ddcd3a29d7b2f9c826d"
+        checksum/config: "aadb02787933087f638a11dc154e6d74bf3dd0e78169e2025536a5238d20ace1"
       labels:
         app: dcc-gen-1
         role: generator
@@ -578,7 +581,7 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/config: "ba10e94981bd40f2d985a9ce1e29ff26ab8bc3962cf185ad7b5e10a62ba3d11a"
+        checksum/config: "8161c7e42c7d5bd6fd904ddb92007d66bb69e2996c5ec1781da22bf8854f0898"
       labels:
         app: dcc-val-0
         role: validator

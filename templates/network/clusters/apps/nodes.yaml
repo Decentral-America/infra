@@ -202,8 +202,8 @@ data:
         # auto-commit-generators/commit-generators-hotstuff GH Actions crons. Soaking on
         # gen-0/gen-1/val-0 only (not main) with both crons kept running as safety net until
         # Task 5 of docs/superpowers/plans/2026-09-12-inprocess-self-commit-generation.md.
-        self-commit-to-generation = yes
 #@end
+        self-commit-to-generation = yes
       }
 
       rest-api {
@@ -414,8 +414,8 @@ data:
 #@end
 #@if testnet
         # In-process self-commit-to-generation (node-scala PR #60) — see gen-0's note above.
-        self-commit-to-generation = yes
 #@end
+        self-commit-to-generation = yes
       }
 
       rest-api {
@@ -621,8 +621,8 @@ data:
 #@end
 #@if testnet
         # In-process self-commit-to-generation (node-scala PR #60) — see gen-0's note above.
-        self-commit-to-generation = yes
 #@end
+        self-commit-to-generation = yes
       }
 
       rest-api {

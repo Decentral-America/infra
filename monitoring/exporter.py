@@ -12,13 +12,10 @@ Metrics exposed:
   dcc_finality_lag                  — blocks behind the tip not yet finalized
   dcc_peers_connected               — connected P2P peers (0 if API key required)
   dcc_scrape_error                  — 1 if last scrape failed, 0 otherwise
-  dcc_generation_period_pct_elapsed — % of the current generation period elapsed (0-100+),
-                                      computed as (height mod generationPeriodLength) / length.
-                                      Steady-state approximation: the node exposes
-                                      generationPeriodLength via /node/status but not the
-                                      activation height, so this ignores the one-time zero-period
-                                      offset near activation (fine long after activation, which is
-                                      this testnet's actual state).
+  dcc_generation_period_pct_elapsed — % of the current generation period elapsed. Periods are
+                                      counted from the feature 25 activation height
+                                      (/activation/status; 0 if unavailable), length from
+                                      /node/status. Not emitted before activation.
   dcc_tls_cert_expiry_timestamp_seconds — notAfter (unix s) of each public host's TLS certificate
                                       (refreshed every 10 min; feeds TlsCertExpiringSoon)
   dcc_tls_cert_probe_ok             — 1 if the TLS handshake with the host succeeded
@@ -26,6 +23,9 @@ Metrics exposed:
                                       -1 if the endpoint returned a non-200 status (distinct from
                                       a genuine empty committee at HTTP 200 — see CommitteeGapUpcoming
                                       alert comment in alerts.yml for why this distinction matters).
+  dcc_producer_committed_next_period — 1 if the producer address (env PRODUCER_ADDRESSES, comma
+                                      separated) is in the next period's committee, else 0. Not
+                                      emitted when that committee could not be read.
   dcc_committee_member_weight_share — each current-period committee member's share of the committee's
                                       total generating balance (GET /generators/at/{currentPeriodStart},
                                       field "balance"). >= 1/3 for one member means that member alone can
@@ -43,6 +43,8 @@ for entry in _raw.split(","):
     if "=" in entry:
         label, url = entry.split("=", 1)
         NODES.append((label.strip(), url.strip().rstrip("/")))
+
+PRODUCERS = [a.strip() for a in os.getenv("PRODUCER_ADDRESSES", "").split(",") if a.strip()]
 
 ctx = ssl.create_default_context()
 
@@ -174,7 +176,7 @@ def metrics():
         "# TYPE dcc_scrape_error gauge",
         "# HELP dcc_service_up 1 if the web service answered with HTTP <500, 0 if down (conn error/timeout/5xx)",
         "# TYPE dcc_service_up gauge",
-        "# HELP dcc_generation_period_pct_elapsed Percent of the current generation period elapsed (steady-state approximation via height mod generationPeriodLength; see module docstring)",
+        "# HELP dcc_generation_period_pct_elapsed Percent of the current generation period elapsed (periods counted from the feature 25 activation height)",
         "# TYPE dcc_generation_period_pct_elapsed gauge",
         "# HELP dcc_next_period_committee_size Generator count for the NEXT generation period from GET /generators/at/{nextPeriodStart}. -1 means the endpoint returned a non-200 status (distinct from a genuine HTTP-200 empty committee)",
         "# TYPE dcc_next_period_committee_size gauge",
@@ -184,6 +186,8 @@ def metrics():
         "# TYPE dcc_committee_member_weight_share gauge",
         "# HELP dcc_committee_max_weight_share Largest single-member share of the current-period committee's generating balance",
         "# TYPE dcc_committee_max_weight_share gauge",
+        "# HELP dcc_producer_committed_next_period 1 if the producer is in the NEXT generation period's committee, else 0",
+        "# TYPE dcc_producer_committed_next_period gauge",
     ]
 
     # Web-service liveness for every user-facing service (matcher, data-service,
@@ -276,18 +280,14 @@ def metrics():
         lines.append(f'dcc_peers_connected{{{lbl}}} {peer_count}')
 
         # ── CommitteeGapUpcoming inputs ────────────────────────────────────────
-        # Steady-state approximation (see module docstring): the node exposes
-        # generationPeriodLength via /node/status but not the activation height,
-        # so period-start math here ignores the one-time zero-period offset near
-        # activation. Fine long after activation (this testnet's actual state);
-        # would be off-by-<length> right at activation.
-        if s and height and "generationPeriodLength" in s:
+        # Periods are [activation + k*len + 1, activation + (k+1)*len]; the first one also holds the
+        # activation height itself (GenerationPeriod.from in node-scala).
+        if s and height and s.get("generationPeriodLength", 0) > 0:
             period_len = s["generationPeriodLength"]
-            if period_len > 0:
-                # Periods are [x01, x00+len]: compute from height-1 so the period's last block (x00)
-                # belongs to the current period. The old (height // len) put x00 in the next period:
-                # pct read 0% and the "next" start was one period too far (404 -> -1) once per period.
-                period_start = ((height - 1) // period_len) * period_len + 1
+            activation = finality_activation(base)
+            if activation is not None and height >= activation:
+                # From height-1 so a period's last block belongs to it, not to the next one.
+                period_start = activation + max(0, height - activation - 1) // period_len * period_len + 1
                 pct_elapsed = ((height - period_start + 1) / period_len) * 100
                 lines.append(f'dcc_generation_period_pct_elapsed{{{lbl}}} {pct_elapsed:.1f}')
 
@@ -300,6 +300,9 @@ def metrics():
                 status_code, committee = fetch_with_status(f"{base}/generators/at/{next_period_start}")
                 if status_code == 200 and isinstance(committee, list):
                     lines.append(f'dcc_next_period_committee_size{{{lbl}}} {len(committee)}')
+                    committed = {m.get("address") for m in committee if isinstance(m, dict)}
+                    lines += [f'dcc_producer_committed_next_period{{{lbl},address="{a}"}} {int(a in committed)}'
+                              for a in PRODUCERS]
                 else:
                     # Non-200 (e.g. 404 out-of-range) is NOT the same as a genuine
                     # empty committee -- emit -1 so PromQL can distinguish
@@ -309,6 +312,14 @@ def metrics():
         lines.append(f'dcc_scrape_error{{{lbl}}} {error}')
 
     return "\n".join(lines) + "\n"
+
+def finality_activation(base):
+    """Activation height of feature 25, which anchors the generation periods. None if the node says it
+    is not active; 0 (the pre-activated case) if /activation/status cannot be read."""
+    status = fetch(f"{base}/activation/status")
+    if not isinstance(status, dict) or "features" not in status:
+        return 0
+    return next((f.get("activationHeight") for f in status["features"] if f.get("id") == 25), None)
 
 def committee_weight_lines(lbl, committee):
     """Per-member share of the committee's total generating balance, plus the maximum. HotStuff
