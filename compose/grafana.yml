@@ -14,7 +14,7 @@ services:
     # "breaking change" is removal of the alertingSaveStateCompressed feature
     # flag (not set in monitoring/grafana.ini); scripted dashboards are now
     # disabled by default (none used — dashboards are file-provisioned JSON).
-    image: grafana/grafana:13.2.5@sha256:9f7aa1e1e3246aade5792d35a738049f7f32f89cd51d1956cf426a4e86268a84
+    image: grafana/grafana:13.4.1@sha256:5733544633c2af3000acf7cb689848aaa9a87f8562d15e3f27b3f0f1341263a7
     container_name: "grafana-${NETWORK:-testnet}"
     network_mode: host
     restart: unless-stopped

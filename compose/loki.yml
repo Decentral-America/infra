@@ -27,7 +27,7 @@ services:
     # migration notes don't apply since we don't use bloom filters.
     # Bumped 3.7.3 -> 3.7.8 (2026-09-29): patch releases only; `-verify-config`
     # passes and the `-health` flag used below is still present.
-    image: grafana/loki:3.7.9@sha256:0db216b630ae1f348a1584c67f3cead8b4c1fc839169a39501db664744158e28
+    image: grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e
     container_name: "loki-${NETWORK:-testnet}"
     network_mode: host
     restart: unless-stopped
@@ -102,7 +102,7 @@ services:
   # /var/lib/alloy/data is still 473:473 (checked), so alloy-init and the
   # healthcheck below are unaffected.
   alloy-init:
-    image: grafana/alloy:v1.21.3@sha256:8ab871206bd2d8f89277f53abffee5f452a293980788d52f85fa183a87a505a4
+    image: grafana/alloy:v1.23.0@sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74
     container_name: "alloy-init-${NETWORK:-testnet}"
     entrypoint: ["sh", "-c", "chown -R 473:473 /data"]
     volumes:
@@ -110,7 +110,7 @@ services:
     restart: "no"
 
   alloy:
-    image: grafana/alloy:v1.21.3@sha256:8ab871206bd2d8f89277f53abffee5f452a293980788d52f85fa183a87a505a4
+    image: grafana/alloy:v1.23.0@sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74
     container_name: "alloy-${NETWORK:-testnet}"
     depends_on:
       alloy-init:
