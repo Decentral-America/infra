@@ -48,4 +48,38 @@ grep -qx 'http://127.0.0.1:2020 {' <<<"${out}" || fail "caddy metrics site missi
 metrics_block=$(awk '/^http:\/\/127\.0\.0\.1:2020 \{$/,/^\}$/' <<<"${out}")
 grep -qE '^\s*bind 127\.0\.0\.1$' <<<"${metrics_block}" || fail "caddy metrics site not bound to loopback"
 grep -qE '^\s*respond /metrics 404$' <<<"${out}" || fail "grafana /metrics exposed publicly"
+# ECO-2493: testnet keeps the e2e exemption and the keyed /peers reads.
+grep -qE '^\s*not header X-E2E-Bypass k-bypass$' <<<"${out}" || fail "testnet lost the e2e exemption"
+grep -qE '^\s*header_up X-API-Key "k-node"$' <<<"${out}" || fail "testnet lost the keyed /peers reads"
+# The renderer requires both keys for testnet.
+if NODE_API_KEY=a SELF_IP=192.0.2.10 bash "${SUT}" "${TFVARS}" >/dev/null 2>&1; then fail "testnet: missing E2E_BYPASS_KEY accepted"; fi
+if E2E_BYPASS_KEY=b SELF_IP=192.0.2.10 bash "${SUT}" "${TFVARS}" >/dev/null 2>&1; then fail "testnet: missing NODE_API_KEY accepted"; fi
+
+# Stagenet and mainnet get neither, and need neither key. stagenet.tfvars is not in the repo yet,
+# so a copy of the mainnet domains stands in for it.
+tmp="$(mktemp -d)"
+trap 'rm -rf "${tmp}"' EXIT
+cp "${ROOT}/terraform/mainnet.tfvars" "${tmp}/stagenet.tfvars"
+for tf in "${tmp}/stagenet.tfvars" "${ROOT}/terraform/mainnet.tfvars"; do
+  net="$(basename "${tf}" .tfvars)"
+  bare="$(env -u NODE_API_KEY -u E2E_BYPASS_KEY SELF_IP=192.0.2.10 bash "${SUT}" "${tf}")" \
+    || fail "${net}: render without keys failed"
+  # Keys present in the environment must not reach the output either.
+  keyed="$(NODE_API_KEY=k-node E2E_BYPASS_KEY=k-bypass SELF_IP=192.0.2.10 bash "${SUT}" "${tf}")"
+  [[ "${bare}" == "${keyed}" ]] || fail "${net}: output depends on the keys"
+  directives="$(grep -vE '^\s*#' <<<"${bare}")"
+  if grep -q 'X-E2E-Bypass' <<<"${directives}"; then fail "${net}: X-E2E-Bypass matcher present"; fi
+  if grep -qiE 'header_up[[:space:]]+X-API-Key|@protected' <<<"${directives}"; then fail "${net}: keyed /peers block present"; fi
+  # The limits, denylist and log redaction stay.
+  for zone in ds_per_ip ws_per_ip blocks_per_ip broadcast_per_ip api_per_ip utils_script_per_ip matcher_per_ip; do
+    grep -q "zone ${zone}" <<<"${directives}" || fail "${net}: zone ${zone} missing"
+  done
+  for m in @admin_paths @admin_sign @admin_peers_write @wallet_write; do
+    grep -qE "^\s*handle ${m} \{$" <<<"${directives}" || fail "${net}: node denylist handler ${m} missing"
+  done
+  grep -q 'request>headers>X-Api-Key delete' <<<"${directives}" || fail "${net}: log redaction missing"
+done
+# An unrecognised tfvars name is refused rather than given some network's rules.
+cp "${ROOT}/terraform/testnet.tfvars" "${tmp}/other.tfvars"
+if NODE_API_KEY=a E2E_BYPASS_KEY=b SELF_IP=192.0.2.10 bash "${SUT}" "${tmp}/other.tfvars" >/dev/null 2>&1; then fail "unknown network accepted"; fi
 echo "PASS render-caddyfile"

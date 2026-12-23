@@ -38,7 +38,7 @@ Hash scheme (must match the node): `secureHash = base58( Keccak256( Blake2b256( 
 4. **Update the raw key** in SOPS: `secrets/<net>.env` `*_REST_API_KEY=<newkey>` (re-encrypt with `sops`), and update any GitHub Actions/environment secret that carries the key (e.g. the value `update-caddy.yml` injects as `X-API-Key`).
 5. **Deploy** to all nodes (Flux reconcile for k8s; the VPS deploy workflow for the main node). Confirm each node reloaded the new hash.
 6. **Verify rotation succeeded:**
-   - New key works: `curl -s -H 'X-Api-Key: <newkey>' https://<node_domain>/peers/all` → 200 (through the edge, which injects its own key) *and* directly on a node → 200.
+   - New key works: `curl -s -H 'X-Api-Key: <newkey>' https://<node_domain>/peers/all` → 200 directly on a node. Only the testnet edge injects its own key on `/peers/*` reads; the stagenet and mainnet edges do not.
    - **Old key is dead:** `curl -s -o /dev/null -w '%{http_code}' -H 'X-Api-Key: <OLDKEY>' http://<node-local>:6869/debug/configInfo` → **403**. This is the step that actually closes the exposure; do it on every node.
 7. Run `verify-api-keys.yml` (if present) to confirm all nodes agree on the new hash.
 
