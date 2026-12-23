@@ -74,6 +74,14 @@ jobs:
              done
              echo "=== Host memory ==="
              free -m
+             swapon --show
+             echo "swappiness: $(cat /proc/sys/vm/swappiness)"
+             echo "=== Top processes by resident memory (kB) ==="
+             ps -eo rss=,comm= --sort=-rss | head -15
+             echo "=== Top processes by swap ==="
+             for p in /proc/[0-9]*; do
+               awk "/^Name:/{n=\$2} /^VmSwap:/{if (\$2 > 5000) print \$2, \"kB\", n}" "$p/status" 2>/dev/null
+             done | sort -rn | head -10
              echo "=== Prometheus: usage ratio, 6h max / 24h max, by container ==="
              for q in "max_over_time((dcc_container_memory_usage_bytes/dcc_container_memory_limit_bytes)[6h:5m])" "max_over_time((dcc_container_memory_usage_bytes/dcc_container_memory_limit_bytes)[24h:5m])"; do
                curl -s --max-time 20 http://127.0.0.1:9091/api/v1/query --data-urlencode "query=$q" | python3 -c "import json,sys; [print(r[\"metric\"].get(\"name\"), round(float(r[\"value\"][1]),3)) for r in json.load(sys.stdin)[\"data\"][\"result\"]]" 2>/dev/null

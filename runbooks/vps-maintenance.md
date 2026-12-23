@@ -34,5 +34,28 @@ Then `bps_last_synced_height` must catch up to the chain tip (Grafana or `BpsLag
 Linode boots its own kernel (`latest-64bit`), so `/var/run/reboot-required` about a Debian kernel has no
 effect; no reboot is needed for kernel packages.
 
+## Memory and swap (ECO-2503)
+Measure with the `VPS Node Status` workflow (read-only). Taken 2026-12-23 on the 8 GB testnet VPS:
+7919 MiB total, 3314 MiB available, swap 491 of 495 MiB used.
+
+| Container | Now / limit | 24h max of limit |
+|---|---|---|
+| node-scala | 1224 MiB / 4 GiB | 30% |
+| matcher | 900 MiB / 2 GiB | 44% |
+| prometheus | 405 / 512 MiB | 84% |
+| grafana | 356 MiB / 1.5 GiB | 48% |
+| alloy | 152 / 256 MiB | 62% |
+| loki | 149 / 512 MiB | 38% |
+| exporter | 106 / 256 MiB | 91% |
+| alert-webhook | 54 / 128 MiB | 93% |
+
+Changes: limits of prometheus (768m), exporter (384m) and alert-webhook (256m) raised in
+`compose/prometheus.yml` (applied by `Deploy Monitoring Stack`), and 2 GiB of extra swap. `bootstrap.sh`
+creates the swap file on a new testnet host; on the running host, once:
+```bash
+ssh deploy@50.116.30.244 'sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile && echo "/swapfile none swap sw 0 0" | sudo tee -a /etc/fstab && swapon --show'
+```
+Done when swap stays under 70% and `ContainerMemoryNearLimit` does not fire for 48h.
+
 ## Before mainnet
 Debian 12 is in LTS. Rebuild on Debian 13 before any mainnet use of this host type.

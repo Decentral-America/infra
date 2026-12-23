@@ -46,6 +46,16 @@ echo "[bootstrap] Starting DCC backend node bootstrap for network: $NETWORK"
 export DEBIAN_FRONTEND=noninteractive
 export DEBCONF_NONINTERACTIVE_SEEN=true
 
+# -- Extra swap (testnet, ECO-2503) --------------------------------------------
+# The Linode swap disk (495 MiB) stays full; add 2 GiB. See runbooks/vps-maintenance.md.
+if [ "$NETWORK" = "testnet" ] && [ ! -f /swapfile ]; then
+  fallocate -l 2G /swapfile
+  chmod 600 /swapfile
+  mkswap /swapfile
+  swapon /swapfile
+  echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
+
 # -- System updates ------------------------------------------------------------
 install -m 0755 -d /etc/apt/keyrings
 apt-get update -qq
