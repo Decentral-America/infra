@@ -19,5 +19,10 @@ assert d["env_file"] == ["/opt/dcc/secrets/data-service-${NETWORK:-mainnet}.env"
 assert p["env_file"] != d["env_file"]
 assert p["network_mode"] == "host"
 assert p["environment"]["PGSTATEMENTTIMEOUT"] == d["environment"]["PGSTATEMENTTIMEOUT"] == "25000"
+# ECO-2104: the non-alpine redis_exporter image is built from scratch (no shell, no wget), so a
+# CMD-SHELL healthcheck would keep the container unhealthy and fail `up --wait`.
+re_ = load("redis.yml")["redis-exporter"]
+assert "-alpine" not in re_["image"], re_["image"]
+assert "healthcheck" not in re_, "redis-exporter image has no shell to run a healthcheck"
 print("PASS compose-services")
 PY

@@ -7,9 +7,9 @@
 # Our images (node, matcher, caddy-ratelimit, scanner, admin, data-service, bps, websocket) take NO entries.
 # Each bump PR re-scans; an ID is removed as soon as a fixed image exists. Every ID carries `exp:YYYY-MM-DD`
 # (ECO-2103): Trivy ignores it after that date and scripts/check-trivy-waivers.py (CI) fails; re-review then.
-# prom/alertmanager (v0.34.2) and oliver006/redis_exporter (v1.96.0), both deployed, carry no entries (ECO-2104).
-# Open on 2026-12-02, deliberately NOT waived: alertmanager CVE-2026-78661; redis_exporter CVE-2026-107494,
-# CVE-2026-124709, CVE-2026-140044 (no newer upstream tag scanned clean either: v0.35.1, v1.99.0).
+# prom/alertmanager and oliver006/redis_exporter, both deployed, carry no entries (ECO-2104).
+# redis_exporter v1.100.0 (non-alpine) scanned clean on 2026-12-23. alertmanager does not scan clean yet
+# (v0.34.2 and v0.35.1 checked the same day); it is deliberately not waived.
 # Usage: trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --ignorefile .trivyignore.thirdparty <ref>
 
 # grafana/grafana 13.2.5
