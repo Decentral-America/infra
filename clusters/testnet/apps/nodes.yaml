@@ -568,7 +568,7 @@ spec:
         - name: ghcr-pull-secret
       containers:
         - name: node
-          image: ghcr.io/decentral-america/node-scala@sha256:e18c597b7cfd60dd3444169b47a6d94846d1c51b100c96c9cb33f4a6aea8e612
+          image: ghcr.io/decentral-america/node-scala@sha256:c55a4818be35ccce135fcbc08e158b56fc9668150ebfdf0114dc8d415e812ffd
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
@@ -714,7 +714,7 @@ spec:
         - name: ghcr-pull-secret
       containers:
         - name: node
-          image: ghcr.io/decentral-america/node-scala@sha256:e18c597b7cfd60dd3444169b47a6d94846d1c51b100c96c9cb33f4a6aea8e612
+          image: ghcr.io/decentral-america/node-scala@sha256:c55a4818be35ccce135fcbc08e158b56fc9668150ebfdf0114dc8d415e812ffd
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
@@ -849,7 +849,7 @@ spec:
         - name: ghcr-pull-secret
       containers:
         - name: node
-          image: ghcr.io/decentral-america/node-scala@sha256:e18c597b7cfd60dd3444169b47a6d94846d1c51b100c96c9cb33f4a6aea8e612
+          image: ghcr.io/decentral-america/node-scala@sha256:c55a4818be35ccce135fcbc08e158b56fc9668150ebfdf0114dc8d415e812ffd
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
