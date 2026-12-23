@@ -12,14 +12,9 @@
 # (v0.34.2 and v0.35.1 checked the same day); it is deliberately not waived.
 # Usage: trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --ignorefile .trivyignore.thirdparty <ref>
 
-# grafana/grafana 13.2.5
-CVE-2026-111943 exp:2027-01-31
-CVE-2026-116587 exp:2027-01-31
+# grafana/grafana
 CVE-2026-21728 exp:2027-01-31
 CVE-2026-28377 exp:2027-01-31
-CVE-2026-78667 exp:2027-01-31
-CVE-2026-78669 exp:2027-01-31
-CVE-2026-97031 exp:2027-01-31
 
 # python:3.14-slim (pip packages, unused by our scripts)
 CVE-2025-47273 exp:2027-01-31
@@ -28,39 +23,9 @@ CVE-2026-97687 exp:2027-01-31
 CVE-2026-97689 exp:2027-01-31
 GHSA-6v7p-g79w-8964 exp:2027-01-31
 
-# prom/node-exporter v1.12.1 (latest upstream)
-CVE-2026-111943 exp:2027-01-31
-CVE-2026-33818 exp:2027-01-31
-CVE-2026-39821 exp:2027-01-31
-CVE-2026-46600 exp:2027-01-31
-CVE-2026-56851 exp:2027-01-31
-CVE-2026-56853 exp:2027-01-31
-CVE-2026-56854 exp:2027-01-31
-CVE-2026-56858 exp:2027-01-31
-CVE-2026-56859 exp:2027-01-31
-CVE-2026-56860 exp:2027-01-31
-CVE-2026-56862 exp:2027-01-31
-CVE-2026-78667 exp:2027-01-31
-CVE-2026-78669 exp:2027-01-31
-CVE-2026-97031 exp:2027-01-31
+# prom/node-exporter
 
-# quay.io/prometheuscommunity/postgres-exporter v0.20.1 (latest upstream)
-CVE-2026-111943 exp:2027-01-31
-CVE-2026-33818 exp:2027-01-31
-CVE-2026-39821 exp:2027-01-31
-CVE-2026-39822 exp:2027-01-31
-CVE-2026-46600 exp:2027-01-31
-CVE-2026-56851 exp:2027-01-31
-CVE-2026-56852 exp:2027-01-31
-CVE-2026-56853 exp:2027-01-31
-CVE-2026-56854 exp:2027-01-31
-CVE-2026-56858 exp:2027-01-31
-CVE-2026-56859 exp:2027-01-31
-CVE-2026-56860 exp:2027-01-31
-CVE-2026-56862 exp:2027-01-31
-CVE-2026-78667 exp:2027-01-31
-CVE-2026-78669 exp:2027-01-31
-CVE-2026-97031 exp:2027-01-31
+# postgres-exporter
 
 # node:24-alpine (npm-bundled packages, monitors CronJobs)
 CVE-2026-102276 exp:2027-01-31
