@@ -17,7 +17,7 @@ services:
     # by default, --log.level deprecated (still works; not passed here) — none
     # affect this config. Verified: `promtool check config` (incl. alerts.yml)
     # passes with the v3.15.0 image.
-    image: prom/prometheus:v3.15.1@sha256:fa3302279710be2f21a8301ec17a8b4f2301fd829bd113839b3b6b02b6f191a2
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
     container_name: "prometheus-${NETWORK:-testnet}"
     network_mode: host
     restart: unless-stopped
@@ -62,7 +62,7 @@ services:
         max-file: "3"
 
   exporter:
-    image: python:3.14-slim@sha256:cd89c30eda26ee911a4611b18680086e0ea42e6f5f8cbe653d07fa7958c9cec8
+    image: python:3.14-slim@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0
     container_name: "exporter-${NETWORK:-testnet}"
     network_mode: host
     restart: unless-stopped
@@ -114,7 +114,7 @@ services:
   # Both are localhost-only (host network, 127.0.0.1 listen) and scraped by
   # monitoring/prometheus.yml jobs `node` and `postgres`.
   node-exporter:
-    image: prom/node-exporter:v1.12.1@sha256:1b4e4438faca4dd7e001dd445d161a4a2091b0fededa84093b3a8dfeae1f1be0
+    image: prom/node-exporter:v1.13.1@sha256:7296504d4ada44b7d7ab4431e27e9f9900d8488f8d55842f4b12ae2704e16dfe
     container_name: "node-exporter-${NETWORK:-testnet}"
     network_mode: host
     pid: host
@@ -152,7 +152,7 @@ services:
         max-file: "3"
 
   postgres-exporter:
-    image: quay.io/prometheuscommunity/postgres-exporter:v0.20.1@sha256:ac5ec343104fae0e2d84a27bb8d69b38430a11910c5382cad85d478d2bab713e
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.21.1@sha256:a88794758ad461c75f3825b51cde4bde730bdff04b3b24d00efe14217e41f615
     container_name: "postgres-exporter-${NETWORK:-testnet}"
     network_mode: host
     restart: unless-stopped
@@ -201,7 +201,7 @@ services:
     # `reason` label on alertmanager_notifications_failed_total (not used by
     # any alert/dashboard here). `amtool check-config` passes on 0.34.1.
     # 0.34.1 -> 0.34.2 (ECO-2104): patch release; `amtool check-config` passes.
-    image: prom/alertmanager:v0.34.2@sha256:39d8bb3966c694a124428a3a88fbcffd40bd069129ecd47c059f8a3f17c55f3b
+    image: prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36
     container_name: "alertmanager-${NETWORK:-testnet}"
     network_mode: host
     restart: unless-stopped
@@ -257,7 +257,7 @@ services:
         max-file: "3"
 
   alert-webhook:
-    image: python:3.14-slim@sha256:cd89c30eda26ee911a4611b18680086e0ea42e6f5f8cbe653d07fa7958c9cec8
+    image: python:3.14-slim@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0
     container_name: "alert-webhook-${NETWORK:-testnet}"
     network_mode: host
     restart: unless-stopped
@@ -306,7 +306,7 @@ services:
   # asserts a status AND a body (or the WebSocket upgrade), through DNS + Caddy + TLS, as a user sees it.
   # Scraped by monitoring/prometheus.yml jobs blackbox-* (multi-target pattern); EndpointProbeFailed.
   blackbox-exporter:
-    image: prom/blackbox-exporter:v0.29.1@sha256:ea1c7aa3ef3f307cd03e85f34abb604478ccb90b567fc690da0cd9776da76b13
+    image: prom/blackbox-exporter:v0.30.0@sha256:a4b19cef2800d1ab47dd77f7feb9cd9295d45419b0354339f45c912358b5286e
     container_name: "blackbox-exporter-${NETWORK:-testnet}"
     network_mode: host
     restart: unless-stopped
