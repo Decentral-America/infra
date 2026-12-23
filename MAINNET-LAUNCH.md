@@ -46,7 +46,7 @@ Once feature 25 is active, each block producer must be committed to every genera
 
 **If the alert fires** (act before the period ends):
 
-1. `GET /blockchain/finality` or `GET /generators/at/<next period start>` to confirm the producer is missing.
+1. `GET /generators/at/<next period start>` to confirm the producer is missing.
 2. Check the producer's log for `Self-commit` lines (rejected, re-broadcast, failed) and check its balance and peers.
 3. If it has not landed, submit a `CommitToGeneration` transaction (type 19) for the next period from the producer's own node, and confirm it appears in `/generators/at/<next period start>`.
 4. Do not let the period end without the producer committed.
