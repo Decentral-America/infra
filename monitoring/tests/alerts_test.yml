@@ -135,6 +135,28 @@ tests:
         alertname: CommitteeShrinking
         exp_alerts: []
 
+  # ProducerNotCommitted: fires late in the period for the producer that is missing from the next
+  # committee, even though that committee is not empty. Silent for a committed producer.
+  - interval: 1m
+    input_series:
+      - series: 'dcc_generation_period_pct_elapsed{job="dcc-chain", node="main-node"}'
+        values: '50x5 70x15'
+      - series: 'dcc_producer_committed_next_period{job="dcc-chain", node="main-node", address="P"}'
+        values: '0x20'
+      - series: 'dcc_producer_committed_next_period{job="dcc-chain", node="main-node", address="Q"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: ProducerNotCommitted
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: ProducerNotCommitted
+        exp_alerts:
+          - exp_labels: {severity: critical, job: dcc-chain, node: main-node, address: P}
+            exp_annotations:
+              summary: "Producer P is not committed for the next generation period"
+              description: "The period is >60% elapsed and producer P is not in GET /generators/at/<next period start>. Act before the period ends: see MAINNET-LAUNCH.md, 'Generation commitment'."
+
   # HotStuffEquivocationDetected fires on a NEW detection and resolves afterwards; the counter
   # staying at 1 for the rest of the process lifetime must not keep it firing forever.
   - interval: 1m

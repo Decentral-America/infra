@@ -36,6 +36,25 @@
 - **Onboarding:** each generator broadcasts `CommitToGeneration` (tx 19, 100-DCC deposit) per generation period; rely on in-process `self-commit-to-generation` (node-scala PR #60) as on testnet + finality-headroom monitoring.
 - **Decentralization:** onboard independent validators (not all operator-run) before/at launch so no single party holds >1/3 (finality-halt) or >1/2 (liveness) of generating stake.
 
+## Generation commitment (required before the feature 25 vote)
+
+Once feature 25 is active, each block producer must be committed to every generation period. Every miner config sets `self-commit-to-generation = yes` (checked by `scripts/tests/render-networks.test.sh`); it does nothing before activation.
+
+**Producer balance.** Feature 1 is not active on mainnet, so the generating minimum is 10,000 DCC. Each commitment holds a 100 DCC deposit until its period ends, and the current and next period overlap, so a producer needs at least **10,200 DCC** generating balance plus the commitment fee. Recorded 2026-12-23 at height 2,629,963: producer `3DhKtKgynxyh9K2YrEMLgLBM8AMuLkKdkRn` (all of the last 100 blocks) had a generating balance of about 5,052,158 DCC.
+
+**Watching it.** The exporter reports `dcc_producer_committed_next_period` for the addresses in `PRODUCER_ADDRESSES`; `ProducerNotCommitted` fires when one is missing with the period more than 60% elapsed. `monitoring/` is testnet-only today: mainnet needs a monitoring plane with this variable set.
+
+**If the alert fires** (act before the period ends):
+
+1. `GET /generators/at/<next period start>` to confirm the producer is missing.
+2. Check the producer's log for `Self-commit` lines (rejected, re-broadcast, failed) and check its balance and peers.
+3. If it has not landed, submit a `CommitToGeneration` transaction (type 19) for the next period from the producer's own node, and confirm it appears in `/generators/at/<next period start>`.
+4. Do not let the period end without the producer committed.
+
+**Gate.** Do not start the feature 25 vote until: the rendered configs above are deployed, the node image in `node-config/mainnet/vps-image.env` includes in-process self-commit, the producer balance is re-checked, and the alert is live on mainnet.
+
+---
+
 ## Phase 3 — Sentry-node topology
 - Run each **generator with no public IP** (or a non-gossiped `declared-address`), reachable only by a small fleet of public **sentry/relay** nodes that mark the generator as a **private peer** (don't gossip its address). Primary purpose: DDoS/eclipse protection for the block producers.
 - Maps onto node-scala's `known-peers` / `declared-address` settings: sentries list each other + public seeds; generators list only their sentries; sentries list generators as private.

@@ -37,6 +37,15 @@ other="$(diff "${ROOT}/node-config/stagenet/dcc.conf" "${ROOT}/node-config/mainn
   | grep -vE 'address-scheme-character|initial-base-target|timestamp = |signature = |recipient = |node-name = |"[0-9.]+:[0-9]+"|known-peers' || true)"
 [[ -z "${other}" ]] || fail "non-identity difference between stagenet and mainnet: ${other}"
 
+# Every mainnet (and stagenet) miner commits itself to each generation period: VPS node and generator pods.
+for net in stagenet mainnet; do
+  for f in "node-config/${net}/dcc.conf" "clusters/${net}/apps/nodes.yaml"; do
+    miners="$(grep -cE '^ *miner \{' "${ROOT}/${f}")"
+    committing="$(awk '/^ *miner \{/{m=1} m && /^ *self-commit-to-generation = yes$/{n++} m && /^ *\}/{m=0} END{print n+0}' "${ROOT}/${f}")"
+    [[ "${miners}" -gt 0 && "${miners}" == "${committing}" ]] || fail "${f}: ${committing}/${miners} miner blocks set self-commit-to-generation = yes"
+  done
+done
+
 # Neither new network can be picked up by a live Flux or deployed by a workflow.
 for net in stagenet mainnet; do
   [[ -f "${ROOT}/clusters/${net}/NOT-ENABLED" ]] || fail "clusters/${net}/NOT-ENABLED missing"

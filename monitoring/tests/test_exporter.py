@@ -61,5 +61,51 @@ class MetricsTest(unittest.TestCase):
         self.assertIn('dcc_committee_max_weight_share{node="main-node"} 0.750000', out)
 
 
+    def stub_chain(self, height, activation, committed_at):
+        exporter.NODES = [("main-node", "https://n.example")]
+        def fetch(url):
+            if url.endswith("/blocks/height"):
+                return {"height": height}
+            if url.endswith("/node/status"):
+                return {"updatedTimestamp": 0, "generationPeriodLength": 100}
+            if url.endswith("/activation/status"):
+                return {"features": [] if activation is None else [{"id": 25, "activationHeight": activation}]}
+            return None
+        def fws(url, data=None):
+            if "/generators/at/" not in url:
+                return None, None
+            start = int(url.rsplit("/", 1)[1])
+            return (200, [{"address": a, "balance": 1} for a in committed_at[start]]) if start in committed_at else (404, [])
+        exporter.fetch = fetch
+        exporter.fetch_with_status = fws
+
+    def test_producer_commitment_for_next_period(self):
+        exporter.PRODUCERS = ["P", "Q"]
+        self.stub_chain(height=250, activation=0, committed_at={201: ["P", "Q"], 301: ["Q"]})
+        out = exporter.metrics()
+        self.assertIn('dcc_producer_committed_next_period{node="main-node",address="P"} 0', out)
+        self.assertIn('dcc_producer_committed_next_period{node="main-node",address="Q"} 1', out)
+
+    def test_producer_commitment_unknown_is_not_reported(self):
+        exporter.PRODUCERS = ["P"]
+        self.stub_chain(height=250, activation=0, committed_at={})
+        self.assertNotIn("dcc_producer_committed_next_period{", exporter.metrics())
+
+    def test_periods_start_at_the_activation_height(self):
+        # Activated at 1030: periods are [1031..1130], [1131..1230], not multiples of the length.
+        exporter.PRODUCERS = ["P"]
+        self.stub_chain(height=1210, activation=1030, committed_at={1131: ["P"], 1231: ["P"]})
+        out = exporter.metrics()
+        self.assertIn('dcc_generation_period_pct_elapsed{node="main-node"} 80.0', out)
+        self.assertIn('dcc_producer_committed_next_period{node="main-node",address="P"} 1', out)
+
+    def test_no_period_metrics_before_activation(self):
+        exporter.PRODUCERS = ["P"]
+        self.stub_chain(height=250, activation=None, committed_at={201: [], 301: []})
+        out = exporter.metrics()
+        self.assertNotIn("dcc_generation_period_pct_elapsed{", out)
+        self.assertNotIn("dcc_producer_committed_next_period{", out)
+
+
 if __name__ == "__main__":
     unittest.main()

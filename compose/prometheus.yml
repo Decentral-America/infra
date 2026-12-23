@@ -80,6 +80,8 @@ services:
       MALLOC_ARENA_MAX: "2"
       # Node URLs — public HTTPS endpoints, no outbound firewall changes needed
       NODE_URLS: "main-node=https://testnet-node.decentralchain.io"
+      # Producer addresses watched by ProducerNotCommitted (comma separated); empty = not watched.
+      PRODUCER_ADDRESSES: "${PRODUCER_ADDRESSES:-}"
     # Was `wget ... | head -1 || exit 1`: python:3.14-slim has no wget, and the
     # pipeline's status was head's, so this could never fail. TESTNET-FINAL-PLAN Task 2.6.
     healthcheck:

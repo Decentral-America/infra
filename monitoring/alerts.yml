@@ -66,6 +66,19 @@ groups:
           summary: "DCC next generation period's committee is EMPTY with current period >60% elapsed on {{ $labels.node }}"
           description: "dcc_generation_period_pct_elapsed > 60 and dcc_next_period_committee_size == 0 for 5 min. The upcoming generation period has no committed generators -- committee is about to go empty. Check each generator's logs for 'Self-commit' lines (rejected / re-broadcast) and that its commit tx reached peers; a node can also commit via POST /transactions/broadcast of a CommitToGeneration tx."
 
+      # A producer missing from the next committee, even when that committee is not empty. Metric from
+      # exporter.py, emitted only for the addresses in PRODUCER_ADDRESSES.
+      - alert: ProducerNotCommitted
+        expr: |
+          (dcc_producer_committed_next_period == 0)
+            and on(job, node) (dcc_generation_period_pct_elapsed > 60)
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Producer {{ $labels.address }} is not committed for the next generation period"
+          description: "The period is >60% elapsed and producer {{ $labels.address }} is not in GET /generators/at/<next period start>. Act before the period ends: see MAINNET-LAUNCH.md, 'Generation commitment'."
+
       # A generator that was in the current committee but has not committed for the next period by 80%
       # of the period will drop out. Earlier than CommitteeGapUpcoming (which waits for an EMPTY committee).
       - alert: CommitteeShrinking
