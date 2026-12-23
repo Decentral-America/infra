@@ -31,4 +31,28 @@ fi
 : > "${T}/calls.log"
 if run CONFIRM=STOP-dcc-val-0 >/dev/null 2>&1; then fail "ran with dcc-gen-1 not ready"; fi
 if grep -qE 'scale|patch' "${T}/calls.log"; then fail "scaled or suspended with a node down"; fi
+# A caller-supplied WORK_DIR is not the script's to delete: fail after the Flux suspend (so the exit
+# trap runs) and check that an unrelated file in it survives.
+cat > "${T}/bin/kubectl" <<'STUB'
+#!/usr/bin/env bash
+echo "kubectl $*" >> "${STUB_LOG}"
+case " $* " in
+  *" get statefulset "*) echo 1 ;;
+  *" wait --for=delete "*) exit 1 ;;
+esac
+STUB
+cat > "${T}/bin/curl" <<'STUB'
+#!/usr/bin/env bash
+echo '{"height":100}'
+STUB
+cat > "${T}/bin/jq" <<'STUB'
+#!/usr/bin/env bash
+sed 's/[^0-9]//g'
+STUB
+chmod +x "${T}/bin/"*
+mkdir -p "${T}/w"; touch "${T}/w/keep-me"
+: > "${T}/calls.log"
+if run CONFIRM=STOP-dcc-val-0 >/dev/null 2>&1; then fail "succeeded although the pod never terminated"; fi
+grep -q 'scale statefulset dcc-val-0 --replicas=1' "${T}/calls.log" || fail "node not scaled back after a failure"
+[[ -e "${T}/w/keep-me" ]] || fail "deleted a caller-supplied WORK_DIR"
 echo "PASS chain-snapshot"

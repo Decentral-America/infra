@@ -9,6 +9,8 @@
 # No S3 credentials exist on the VPS. The Worker verifies the X-Content-SHA256 we send and enforces
 # retention (newest 7 per database, daily cron), so this script never deletes anything remotely.
 # A dump larger than the Worker limit (95 MB) fails loudly; see DR.md before the databases grow.
+# Postgres only. What else is and is not backed up: DR.md section 2. The deployed Worker writes to the
+# testnet bucket, so another network needs its own Worker and bucket before it gets these credentials.
 #
 # Credentials: read from a root-only env file, never from argv or the log:
 #   /opt/dcc/secrets/backup-<network>.env  (mode 600, root)

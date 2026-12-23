@@ -21,9 +21,15 @@
 # on 3 of 4 members (no fault tolerance for the copy window, typically a few minutes). This is
 # an Operator decision (DR.md); the script refuses to run without CONFIRM=STOP-<sts>.
 #
+# What the archive does NOT hold: BlockchainUpdates history. The LKE nodes mount no plugin jars, so
+# a main node seeded from this snapshot starts that index empty and BPS cannot re-index older blocks
+# from it (DR.md section 5).
+#
 # Requirements: kubectl (context = the <network> LKE cluster, e.g. from export-kubeconfig.yml), aws
 # CLI, curl, jq. R2 credentials from a file (never argv): CRED_FILE with R2_BACKUP_ACCESS_KEY_ID,
-# R2_BACKUP_SECRET_ACCESS_KEY, R2_BACKUP_ENDPOINT (same keys as scripts/pg-backup.sh).
+# R2_BACKUP_SECRET_ACCESS_KEY, R2_BACKUP_ENDPOINT. This is an R2 S3 API token for the bucket; it is
+# not the Worker upload token that scripts/pg-backup.sh uses, and it must be created first (DR.md).
+# WORK_DIR (optional) holds the archive while it uploads; only a directory this script created is removed.
 #
 # Usage: CONFIRM=STOP-dcc-val-0 CRED_FILE=~/r2-backup-testnet.env scripts/chain-snapshot.sh testnet [sts]
 set -euo pipefail
@@ -55,7 +61,8 @@ LOADER_IMAGE="${LOADER_IMAGE:-alpine:3.24@sha256:294b683cb724975bec92580e1e68567
 BUCKET="${BUCKET:-dcc-${NETWORK}-backups}"
 KEEP="${KEEP:-7}"
 MAX_LAG="${MAX_LAG:-20}"
-WORK_DIR="${WORK_DIR:-$(mktemp -d)}"
+OWN_WORK_DIR=""
+[[ -n "${WORK_DIR:-}" ]] || { WORK_DIR="$(mktemp -d)"; OWN_WORK_DIR="${WORK_DIR}"; }
 CRED_FILE="${CRED_FILE:?CRED_FILE (R2 credentials file) is required}"
 
 log() { printf '%s chain-snapshot[%s/%s]: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${NETWORK}" "${STS}" "$*"; }
@@ -94,6 +101,7 @@ ks_suspended() { kubectl -n flux-system get kustomization "$1" -o jsonpath='{.sp
 set_suspend() { kubectl -n flux-system patch kustomization "$1" --type merge -p "{\"spec\":{\"suspend\":$2}}" >/dev/null; }
 PREV_FS="$(ks_suspended flux-system)"; PREV_APPS="$(ks_suspended apps)"
 SCALED_DOWN=0
+f=""
 cleanup() {
   local st=$?
   set +e
@@ -106,7 +114,8 @@ cleanup() {
   # Resume in reverse order (child, then parent), and only what this run suspended.
   [[ "${PREV_APPS}" == true ]] || set_suspend apps false
   [[ "${PREV_FS}" == true ]] || set_suspend flux-system false
-  rm -rf "${WORK_DIR}"
+  [[ -z "${f:-}" ]] || rm -f "${f}"
+  [[ -z "${OWN_WORK_DIR}" ]] || rm -rf "${OWN_WORK_DIR}"
   exit "${st}"
 }
 trap cleanup EXIT

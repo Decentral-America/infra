@@ -3,10 +3,10 @@
 One design for every network. `<network>` is `testnet`, `stagenet` or `mainnet`; the same scripts,
 units and runbook steps are promoted with the stack (ECO-85). Testnet is where the design is proven.
 
-**Status (2026-10-31):** code merged-pending (this file, `scripts/pg-backup.sh`,
-`scripts/chain-snapshot.sh`, `host/systemd/dcc-pg-backup@.{service,timer}`, `bootstrap.sh`).
-Nothing below is live until the steps in [Rollout](#rollout-pending-live-steps) are done and the
-restore drill is recorded.
+**Status (2026-12-23):** the code is on `main` (`scripts/pg-backup.sh`, `scripts/chain-snapshot.sh`,
+`host/systemd/dcc-pg-backup@.{service,timer}`, `terraform/scripts/bootstrap.sh`, the Worker routes).
+This file does not show that any of it runs: see [Rollout](#rollout-pending-live-steps). No restore
+drill is recorded (section 6). No chain snapshot is scheduled (section 3).
 
 **Decision history.** 2026-10-07: operator declined testnet backups (plan B8, "peers re-sync").
 **Superseded 2026-10-24** by the mainnet-grade standard (testnet is promoted to stagenet and
@@ -20,11 +20,17 @@ at once, so "peers re-sync" is not a recovery path when all peers live in one Li
 | RPO, Postgres (`bps_<network>`, `admin_<network>`) | 24 h | 24 h | 24 h |
 | RPO, chain state | 24 h (daily snapshot); re-sync from any surviving peer is 0 | same | same |
 | RPO, config (compose, Caddy, node config, secrets) | 0 (in git; secrets SOPS-encrypted in git) | same | same |
+| RPO, matcher order books | not backed up: open orders are lost | same | not decided |
+| Retention, Postgres dumps and chain snapshots | newest 7 of each | same | same |
 | RTO, full VPS rebuild on a fresh Linode | 4 h | 4 h | 4 h |
 
-Why these numbers: every input is either in git (0 loss) or reproducible from the chain except the
-admin dashboard's own rows (`admin_<network>`, low churn), so a daily dump is enough. `bps_<network>`
-can always be rebuilt by re-indexing from the node; the dump only saves the re-index time. The 4 h
+The chain-state RPO holds only once a snapshot schedule exists (section 3). Until then, losing every
+node at once loses the chain.
+
+Why these numbers: config and secrets are in git (0 loss). `admin_<network>` holds the admin
+dashboard's own rows (low churn), so a daily dump is enough. `bps_<network>` can be rebuilt by
+re-indexing from a node that has the full BlockchainUpdates history (one synced from genesis, not one
+seeded from a chain snapshot, section 5); otherwise the dump is the only copy of that history. The 4 h
 RTO is the sum of the steps in section 5 with margin (tofu + bootstrap ~20 min, secrets push and
 deploys ~30 min, Postgres restore and chain restore depend on size and are measured by the drill).
 The drill result (section 6) decides whether 4 h holds; if it does not, the Operator either accepts
@@ -36,9 +42,11 @@ Operator approval: `PENDING — Owner` (name, date).
 
 | Item | Source | Method | Frequency / retention | Destination |
 |---|---|---|---|---|
-| BPS chain index `bps_<network>` | VPS system Postgres | `scripts/pg-backup.sh`: `pg_dump -Fc` as the `postgres` OS user (peer auth), verified with `pg_restore --list`, sha256 sent as `X-Content-SHA256` and verified by the Worker | daily 03:15 UTC (`dcc-pg-backup@<network>.timer`), newest 7 kept by the Worker | R2 `dcc-<network>-backups`, key `pg/bps_<network>-<YYYYmmddTHHMMSSZ>.dump` |
+| BPS chain index `bps_<network>` | VPS system Postgres | `scripts/pg-backup.sh`: `pg_dump -Fc` as the `postgres` OS user (peer auth), verified with `pg_restore --list`, sha256 sent as `X-Content-SHA256` and verified by the Worker | daily 03:15 UTC (`dcc-pg-backup@<network>.timer`), newest 7 kept by the Worker | R2 `dcc-testnet-backups` (the only bucket wired, section 4), key `pg/bps_<network>-<YYYYmmddTHHMMSSZ>.dump` |
 | Admin dashboard DB `admin_<network>` | VPS system Postgres | same | same | `pg/admin_<network>-<YYYYmmddTHHMMSSZ>.dump` |
 | Chain state (RocksDB) | ONE LKE node, default `dcc-val-0` (PVC `chain-data-dcc-val-0-0`, `/var/lib/dcc/data`) | `scripts/chain-snapshot.sh` (section 3) | daily **once the Operator approves the stop** (section 3), keep 7 | `.../chain/dcc-val-0/<UTC>-h<height>.tar.gz` + `.sha256` |
+| Matcher data `/opt/dcc/data/matcher-<network>` (order books, event queue, snapshots) | VPS disk | **not backed up**. The matcher identity is the seed in SOPS, so it survives; open orders do not and must be placed again | — | — |
+| Redis (volume `redis-data-<network>`), Prometheus and Loki data | VPS volumes | **not backed up**: Redis holds BPS state updates and the scanner faucet limiter; metrics and log history are lost | — | — |
 | Grafana dashboards | git: `monitoring/dashboards/` (provisioned) | none needed | — | git |
 | Grafana state (public-dashboard share, users) | volume `grafana-data-<network>` | not backed up: `deploy-monitoring.sh` re-creates the public dashboard with its fixed token; anonymous access is off and logins use the admin password from SOPS | — | re-created by deploy |
 | Compose files, node config, alert rules, Caddy template | git: `compose/`, `node-config/`, `monitoring/`, `scripts/render-caddyfile.sh` + `terraform/<network>.tfvars` | none needed | — | git |
@@ -80,7 +88,12 @@ stopped the committee runs on 3 of 4 (HotStuff and T0 still have quorum; the cra
 minutes of the copy. Committee weight on 2026-10-31 (`/generators/at/<current period start>`, field `balance`): main
 ~60.2M DCC (73.4%), gen-0, gen-1 and val-0 ~7.2-7.3M each (~8.8% each; ECO-412 tracks the
 concentration), so stopping any one LKE node costs the same ~9% and leaves > 2/3 online. main (the P2P hub and the largest stake) is never used. The script refuses to run without
-`CONFIRM=STOP-<sts>`, and **no schedule is enabled** until the Operator decides:
+`CONFIRM=STOP-<sts>`, and **no schedule is enabled** until the Operator decides.
+
+The script also needs credentials that the Postgres path does not: an R2 S3 API token
+(`R2_BACKUP_ACCESS_KEY_ID`, `R2_BACKUP_SECRET_ACCESS_KEY`, `R2_BACKUP_ENDPOINT`), which is not in
+`secrets/testnet.env` today and must be created in the Cloudflare dashboard. Nothing exports a metric
+or alerts for chain snapshots, so whoever schedules it must also watch its exit status.
 
 - [ ] **⛔ Operator decision (ECO-85), one of:**
   (a) approve a daily stop of val-0 (scheduler: run `chain-snapshot.sh` daily from a host that holds
@@ -97,8 +110,8 @@ never talks to R2 directly. It uploads through the existing Cloudflare Worker `d
 (`monitoring/external-monitor/`), which holds an R2 binding `BACKUPS`.
 
 - Bucket: `dcc-testnet-backups` (Cloudflare R2, same account as `dcc-tofu-state`, outside Linode).
-  Mainnet gets its own bucket and binding when mainnet backups are enabled. Image exports use
-  `dcc-recovery-images` (section 7; PENDING creation).
+  Stagenet and mainnet each need their own bucket and Worker binding before their backups are
+  enabled. Image exports are in `dcc-recovery-images` (section 7).
 - Naming: `<db>-<YYYYmmddTHHMMSSZ>.dump`, e.g. `bps_testnet-20261102T031500Z.dump`, stored under `pg/`.
 - Upload: `PUT $BACKUP_WORKER_URL/backup/<name>` with `Authorization: Bearer <BACKUP_UPLOAD_TOKEN>` and
   `X-Content-SHA256`. The Worker rejects a bad name (400), a missing Content-Length (411), an empty body
@@ -118,6 +131,23 @@ never talks to R2 directly. It uploads through the existing Cloudflare Worker `d
 - The same token is the Worker secret `BACKUP_UPLOAD_TOKEN`; rotate by `wrangler secret put` plus a SOPS
   update and a secrets push.
 
+### Rollout (pending live steps)
+
+Tick each step with its evidence. The repo cannot show which of these are done.
+
+- [ ] Bucket `dcc-testnet-backups` exists, Worker secret `BACKUP_UPLOAD_TOKEN` is set and the Worker is
+  deployed (`monitoring/EXTERNAL-UPTIME.md`).
+- [ ] `push-secrets.yml` has written `/opt/dcc/secrets/backup-testnet.env` on the VPS.
+- [ ] The script and units are on the VPS. `bootstrap.sh` installs them on a newly provisioned host
+  only; no workflow installs them on an existing one, so copy `scripts/pg-backup.sh` to
+  `/opt/dcc/scripts/` and the two units from `host/systemd/` to `/etc/systemd/system/`, create
+  `/var/lib/node_exporter/textfile`, then `systemctl daemon-reload` and
+  `systemctl enable --now dcc-pg-backup@testnet.timer`.
+- [ ] `systemctl start dcc-pg-backup@testnet.service` exits 0 and `GET /backups` lists both databases.
+- [ ] `deploy-monitoring-stack.yml` has loaded the backup alerts.
+- [ ] Section 3 decision taken and, if it enables snapshots, the R2 token created.
+- [ ] Restore drill recorded (section 6).
+
 ## 5. Restore procedure (fresh Linode, account-independent inputs only)
 
 1. `provision.yml` (tofu apply) for `<network>` -> new VPS; bootstrap installs Postgres, Docker,
@@ -127,11 +157,15 @@ never talks to R2 directly. It uploads through the existing Cloudflare Worker `d
    `npx wrangler@4 r2 object get dcc-testnet-backups/pg/<name> --remote --file <name>` (Cloudflare account
    login, no VPS needed); verify with `sha256sum` against the sha256 in `GET /backups`, then
    `pg_restore --clean --if-exists --no-owner --role=dcc -d bps_<network> <dump>` and the same for
-   `admin_<network>` (as the `postgres` OS user). `bps_<network>` may instead be re-indexed from the
-   node (runbooks/reset-bps-testnet.md) if the dump is older than the RPO.
-4. Main node: `deploy-node-config.yml` / `update-node-image.yml`. If no LKE peer survives, seed
-   `node-state-<network>` from the newest chain snapshot (untar `data/` into the volume while the node
-   is stopped, owner uid 999) before starting it.
+   `admin_<network>` (as the `postgres` OS user), before BPS and the admin dashboard are deployed.
+   `bps_<network>` may instead be re-indexed from the node (runbooks/reset-bps-testnet.md) if the dump
+   is older than the RPO, but only when that node synced from genesis (step 4).
+4. Main node: `deploy-node-config.yml` / `update-node-image.yml`. If an LKE peer survives, let main
+   sync from it: it then records BlockchainUpdates history from the start. Only if no peer survives,
+   seed `node-state-<network>` from the newest chain snapshot (untar `data/` into the volume while the
+   node is stopped, owner uid 999) before starting it. The snapshot comes from a node without the
+   BlockchainUpdates extension, so main starts that index at the snapshot height: BPS cannot fetch
+   blocks between the Postgres dump and the snapshot from it, and `bps_<network>` keeps that gap.
 5. `update-caddy.yml`, `deploy-monitoring-stack.yml`, then each service's `deploy-container.yml`.
 6. LKE (if lost): `provision.yml` recreates the cluster, `bootstrap-flux.yml`; nodes re-sync from
    main, or are seeded from the snapshot as in step 4.
@@ -176,7 +210,8 @@ mounting the restored disk on a helper Linode, and keep the node's services mask
 deliberately restored. A restored disk also carries the main node's wallet and API keys: never boot it with
 outbound access unless it is meant to replace the node.
 
-Owner sign-off of the decisions above (must be dated before 2026-12-15): `PENDING — Owner`.
+Owner sign-off of the decisions above (name and date, before the images expire on 2026-12-30):
+`PENDING — Owner`.
 
 **Export procedure (per kept image).** Boot a temporary Linode from the image in rescue mode (or
 with the image disk attached as a secondary, unmounted disk), then stream the raw disk, compressed,
@@ -229,5 +264,6 @@ The email alert channel and the external uptime monitor are one Cloudflare Worke
 account, so it survives a Linode wipe, but it is **not** deployed by CI: it is deployed from a workstation
 with `npx wrangler@4 deploy`. Rebuild after an account loss: create the KV namespace, put its id in
 `wrangler.toml`, `wrangler secret put SMTP_PASSWORD` and `ALERT_RELAY_TOKEN` (the token is the SOPS key
-`ALERT_RELAY_TOKEN`), deploy, and update the `/alert` URL in `monitoring/alertmanager.yml` if the
+`ALERT_RELAY_TOKEN`), set `BACKUP_UPLOAD_TOKEN` the same way (the R2 bucket must exist, section 4),
+deploy, and update the `/alert` URL in `monitoring/alertmanager.yml` if the
 workers.dev subdomain changed. Details: `monitoring/EXTERNAL-UPTIME.md`.
