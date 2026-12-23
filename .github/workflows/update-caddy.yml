@@ -1,9 +1,10 @@
 name: Update Caddy
-# Renders the Caddyfile with scripts/render-caddyfile.sh: domains from terraform/<network>.tfvars,
-# MAIN_NODE_REST_API_KEY from SOPS, the admin-e2e bypass key from the secret store. The output is
+# Renders the Caddyfile with scripts/render-caddyfile.sh: domains from terraform/<network>.tfvars.
+# Testnet only: MAIN_NODE_REST_API_KEY from SOPS and the admin-e2e bypass key from the secret store;
+# stagenet and mainnet are given neither. The output is
 # validated with the exact caddy-ratelimit image pinned in compose/caddy.yml (stock Caddy lacks
 # the rate_limit module). Then, with dry_run, prints a key-masked diff against the live file and
-# stops; otherwise installs it root-owned 0600 (it embeds two keys) and reloads Caddy in place.
+# stops; otherwise installs it root-owned 0600 (on testnet it embeds two keys) and reloads in place.
 on:
   workflow_dispatch:
     inputs:
@@ -51,28 +52,32 @@ jobs:
 
       - name: Render, validate and diff the Caddyfile
         env:
-          SOPS_AGE_KEY:   ${{ secrets.AGE_SECRET_KEY }}
+          SOPS_AGE_KEY:   ${{ inputs.network == 'testnet' && secrets.AGE_SECRET_KEY || '' }}
           NETWORK:        ${{ steps.net.outputs.network }}
           TFVARS:         ${{ steps.net.outputs.tfvars }}
-          E2E_BYPASS_KEY: ${{ secrets.E2E_RATE_LIMIT_BYPASS_KEY }}
+          E2E_BYPASS_KEY: ${{ inputs.network == 'testnet' && secrets.E2E_RATE_LIMIT_BYPASS_KEY || '' }}
           SELF_IP:        ${{ inputs.network == 'testnet' && secrets.TESTNET_DEPLOY_HOST || inputs.network == 'stagenet' && secrets.STAGENET_DEPLOY_HOST || inputs.network == 'mainnet' && secrets.MAINNET_DEPLOY_HOST || '' }}
           DEPLOY_HOST:    ${{ inputs.network == 'testnet' && secrets.TESTNET_DEPLOY_HOST || inputs.network == 'stagenet' && secrets.STAGENET_DEPLOY_HOST || inputs.network == 'mainnet' && secrets.MAINNET_DEPLOY_HOST || '' }}
           DEPLOY_USER:    ${{ inputs.network == 'testnet' && secrets.TESTNET_DEPLOY_USER || inputs.network == 'stagenet' && secrets.STAGENET_DEPLOY_USER || inputs.network == 'mainnet' && secrets.MAINNET_DEPLOY_USER || '' }}
         run: |
           set -euo pipefail
-          SOPS_VERSION="v3.13.3"
-          SOPS_SHA256="e5bec3346a873ae91d871550f3e698c1aad962aff462a080e40f25fde17fef6b"
-          curl -fsSL "https://github.com/getsops/sops/releases/download/${SOPS_VERSION}/sops-${SOPS_VERSION}.linux.amd64" -o /tmp/sops-bin
-          echo "${SOPS_SHA256}  /tmp/sops-bin" | sha256sum --check --status
-          install -m 755 /tmp/sops-bin /usr/local/bin/sops
-          rm /tmp/sops-bin
+          export SELF_IP
+          # Only testnet's Caddyfile carries keys (see scripts/render-caddyfile.sh).
+          if [[ "$NETWORK" == testnet ]]; then
+            SOPS_VERSION="v3.13.3"
+            SOPS_SHA256="e5bec3346a873ae91d871550f3e698c1aad962aff462a080e40f25fde17fef6b"
+            curl -fsSL "https://github.com/getsops/sops/releases/download/${SOPS_VERSION}/sops-${SOPS_VERSION}.linux.amd64" -o /tmp/sops-bin
+            echo "${SOPS_SHA256}  /tmp/sops-bin" | sha256sum --check --status
+            install -m 755 /tmp/sops-bin /usr/local/bin/sops
+            rm /tmp/sops-bin
 
-          NODE_API_KEY=$(sops --decrypt "secrets/${NETWORK}.env" | grep '^MAIN_NODE_REST_API_KEY=' | cut -d= -f2- || true)
-          echo "::add-mask::${NODE_API_KEY}"
-          [[ -n "${NODE_API_KEY}" ]] || { echo "::error::MAIN_NODE_REST_API_KEY is not in secrets/${NETWORK}.env"; exit 1; }
-          [[ -n "${E2E_BYPASS_KEY}" ]] || { echo "::error::secret E2E_RATE_LIMIT_BYPASS_KEY is empty"; exit 1; }
-          export NODE_API_KEY E2E_BYPASS_KEY SELF_IP
-          # The rendered file embeds both keys: keep every runner-local copy owner-only.
+            NODE_API_KEY=$(sops --decrypt "secrets/${NETWORK}.env" | grep '^MAIN_NODE_REST_API_KEY=' | cut -d= -f2- || true)
+            echo "::add-mask::${NODE_API_KEY}"
+            [[ -n "${NODE_API_KEY}" ]] || { echo "::error::MAIN_NODE_REST_API_KEY is not in secrets/${NETWORK}.env"; exit 1; }
+            [[ -n "${E2E_BYPASS_KEY}" ]] || { echo "::error::secret E2E_RATE_LIMIT_BYPASS_KEY is empty"; exit 1; }
+            export NODE_API_KEY E2E_BYPASS_KEY
+          fi
+          # The testnet file embeds both keys: keep every runner-local copy owner-only.
           umask 077
           bash scripts/render-caddyfile.sh "$TFVARS" > /tmp/Caddyfile
           echo "Caddyfile rendered ($(wc -l < /tmp/Caddyfile) lines)"
@@ -85,12 +90,15 @@ jobs:
           ssh "${DEPLOY_USER}@${DEPLOY_HOST}" 'sudo cat /opt/dcc/caddy/Caddyfile' > /tmp/Caddyfile.live
           python3 - <<'PY'
           import os, re
-          keys = {os.environ["NODE_API_KEY"]: "<NODE_API_KEY>", os.environ["E2E_BYPASS_KEY"]: "<E2E_BYPASS_KEY>"}
+          keys = {os.environ.get(n, ""): f"<{n}>" for n in ("NODE_API_KEY", "E2E_BYPASS_KEY")}
+          keys.pop("", None)
           for src in ("/tmp/Caddyfile", "/tmp/Caddyfile.live"):
               text = open(src).read()
               for k, v in keys.items():
                   text = text.replace(k, v)
               text = re.sub(r'(X-API-Key\s+")[^"]*(")', r'\1<MASKED>\2', text)
+              # By position too: a live file can hold a key this run was not given.
+              text = re.sub(r'(header\s+X-E2E-Bypass\s+)\S+', r'\1<E2E_BYPASS_KEY>', text)
               open(src + ".masked", "w").write(text)
           PY
           rm -f /tmp/Caddyfile.live
@@ -132,7 +140,7 @@ jobs:
           # shellcheck disable=SC2087  # NETWORK is expanded locally on purpose
           ssh "$DEPLOY_USER@$DEPLOY_HOST" bash -s <<REMOTE
           set -euo pipefail
-          # The Caddyfile (root:root 0600, embeds both keys) was already written in place above.
+          # The Caddyfile (root:root 0600) was already written in place above.
           # compose up -d recreates the container only when its own config (e.g. the image pin)
           # changed; the reload below applies Caddyfile-only changes without downtime.
           NETWORK="${NETWORK}" docker compose --project-name "caddy-${NETWORK}" -f /opt/dcc/compose/caddy.yml pull

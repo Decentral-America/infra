@@ -100,11 +100,16 @@ jobs:
       - name: Caddyfile render + caddy validate
         run: |
           set -euo pipefail
-          NODE_API_KEY=ci-dummy-node-key E2E_BYPASS_KEY=ci-dummy-bypass-key SELF_IP=192.0.2.10 \
-            bash scripts/render-caddyfile.sh terraform/testnet.tfvars > "$RUNNER_TEMP/Caddyfile"
           IMG=$(grep -oE 'ghcr.io/decentral-america/caddy-ratelimit@sha256:[0-9a-f]{64}' compose/caddy.yml)
-          docker run --rm -v "$RUNNER_TEMP/Caddyfile:/etc/caddy/Caddyfile:ro" "$IMG" \
-            caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+          # stagenet.tfvars is not in the repo yet: validate it with the mainnet domains.
+          cp terraform/mainnet.tfvars "$RUNNER_TEMP/stagenet.tfvars"
+          for tfvars in terraform/testnet.tfvars "$RUNNER_TEMP/stagenet.tfvars" terraform/mainnet.tfvars; do
+            echo "== $tfvars"
+            NODE_API_KEY=ci-dummy-node-key E2E_BYPASS_KEY=ci-dummy-bypass-key SELF_IP=192.0.2.10 \
+              bash scripts/render-caddyfile.sh "$tfvars" > "$RUNNER_TEMP/Caddyfile"
+            docker run --rm -v "$RUNNER_TEMP/Caddyfile:/etc/caddy/Caddyfile:ro" "$IMG" \
+              caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+          done
 
       # ── Host firewall ─────────────────────────────────────────────────────────
       - name: nft syntax check
