@@ -1,6 +1,19 @@
 #!/usr/bin/env bash
 set -e
 
+# 2 GiB of extra swap on the 8 GB testnet host (runbooks/vps-maintenance.md, ECO-2503). Idempotent;
+# bootstrap.sh does the same for a new host.
+if ! sudo swapon --show=NAME --noheadings | grep -qx /swapfile; then
+  if [ ! -f /swapfile ]; then
+    sudo fallocate -l 2G /swapfile
+    sudo chmod 600 /swapfile
+    sudo mkswap /swapfile
+  fi
+  sudo swapon /swapfile
+fi
+grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab >/dev/null
+sudo swapon --show
+
 sudo cp /tmp/prometheus.yml /opt/dcc/monitoring/prometheus.yml
 sudo cp /tmp/alerts.yml /opt/dcc/monitoring/alerts.yml
 sudo cp /tmp/loki-config.yaml /opt/dcc/monitoring/loki-config.yaml
