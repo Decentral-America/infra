@@ -51,7 +51,8 @@ services:
     deploy:
       resources:
         limits:
-          memory: 512m
+          # 512m -> 768m (ECO-2503): 24h max 84% of 512m on 2026-12-23, ContainerMemoryNearLimit fired (#478).
+          memory: 768m
         reservations:
           memory: 128m
     logging:
@@ -97,7 +98,8 @@ services:
           # idles at ~25 MiB; was one bad scrape from an OOM kill.
           # 128m -> 256m (2026-12-09, #443): peaked at 95.5% of 128m (24h max). MALLOC_ARENA_MAX below caps the
           # glibc arenas the per-scrape thread pools create, the likely cause of the growth.
-          memory: 256m
+          # 256m -> 384m (ECO-2503): 24h max 91% of 256m on 2026-12-23 (#479).
+          memory: 384m
         reservations:
           memory: 16m
     logging:
@@ -272,6 +274,7 @@ services:
     environment:
       GITHUB_REPO: "Decentral-America/infra"
       ALERT_WEBHOOK_PORT: "9099"
+      MALLOC_ARENA_MAX: "2"
       # GITHUB_TOKEN injected via env_file (SOPS-managed)
     env_file:
       - /opt/dcc/secrets/alert-webhook-${NETWORK:-testnet}.env
@@ -291,7 +294,8 @@ services:
       resources:
         limits:
           # 64m -> 128m (2026-10-30): 75% of 64m at its 24h peak (48 MiB) for a stdlib HTTP server.
-          memory: 128m
+          # 128m -> 256m (ECO-2503): 24h max 93% of 128m on 2026-12-23; MALLOC_ARENA_MAX as for exporter.
+          memory: 256m
     logging:
       driver: "json-file"
       options:

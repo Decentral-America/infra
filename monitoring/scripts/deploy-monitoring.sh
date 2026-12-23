@@ -66,7 +66,7 @@ if [ -f /tmp/ws-update-canary.py ]; then
   rm -f /tmp/ws-update-canary.py /tmp/dcc-ws-canary.service /tmp/dcc-ws-canary.timer
 fi
 
-# Redis + redis-exporter from compose/redis.yml (ECO-2103: noeviction, exporter 1.96.0). `up -d` recreates
+# Redis + redis-exporter from compose/redis.yml (ECO-2103: noeviction; exporter version in compose/redis.yml). `up -d` recreates
 # only a container whose definition changed; the data volume (AOF) is kept. Never --remove-orphans or -v.
 if [ -f /tmp/redis-compose.yml ]; then
   echo "=== Redis + redis-exporter ==="
