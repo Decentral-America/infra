@@ -13,7 +13,7 @@ create-only GitHub token the canaries use.
 NOT checked here, because it cannot be seen from the cluster: Alertmanager holds `Watchdog` and
 alert-webhook is healthy (both on the VPS). That deadman stays off-box in
 .github/workflows/infra-liveness.yml (every 3 h), together with a check that these CronJobs still run.
-Stdlib only (python:3.14-slim, read-only root filesystem).
+Stdlib only (python:3.15-slim, read-only root filesystem).
 """
 import json
 import os

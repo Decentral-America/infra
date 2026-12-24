@@ -2,7 +2,7 @@
 #
 # Separate from .trivyignore on purpose: that file also gates our OWN images in deploy-container.yml,
 # and these IDs must not weaken it. Every image below is on the latest upstream tag/digest that exists
-# (checked 2026-10-28): the HIGH findings are Go standard library / vendored module versions or
+# (checked 2026-12-23): the HIGH findings are Go standard library / vendored module versions or
 # packages inside the image that upstream has not re-released with fixes yet, or that our scripts never load.
 # Our images (node, matcher, caddy-ratelimit, scanner, admin, data-service, bps, websocket) take NO entries.
 # Each bump PR re-scans; an ID is removed as soon as a fixed image exists. Every ID carries `exp:YYYY-MM-DD`
@@ -16,21 +16,9 @@
 CVE-2026-21728 exp:2027-01-31
 CVE-2026-28377 exp:2027-01-31
 
-# python:3.14-slim (pip packages, unused by our scripts)
+# python:3.15-slim (pip packages, unused by our scripts)
 CVE-2025-47273 exp:2027-01-31
-CVE-2026-114613 exp:2027-01-31
-CVE-2026-97687 exp:2027-01-31
-CVE-2026-97689 exp:2027-01-31
-GHSA-6v7p-g79w-8964 exp:2027-01-31
 
 # prom/node-exporter
 
 # postgres-exporter
-
-# node:24-alpine (npm-bundled packages, monitors CronJobs)
-CVE-2026-102276 exp:2027-01-31
-CVE-2026-102278 exp:2027-01-31
-CVE-2026-109383 exp:2027-01-31
-CVE-2026-109869 exp:2027-01-31
-CVE-2026-19534 exp:2027-01-31
-CVE-2026-87018 exp:2027-01-31

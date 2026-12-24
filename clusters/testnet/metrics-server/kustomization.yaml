@@ -5,9 +5,9 @@ kind: Kustomization
 resources:
   - components.yaml
 images:
-  # Pinned by digest (registry.k8s.io index digest of v0.9.0, 2026-10-31).
+  # Pinned by digest (registry.k8s.io index digest of v0.9.2, 2026-12-23).
   - name: registry.k8s.io/metrics-server/metrics-server
-    newTag: v0.9.0@sha256:d9862115e7c7881280d3d75ca26bda8ffc0fc213315979575bf23ce9826205c0
+    newTag: v0.9.2@sha256:4d9d1c00911c693b5c17f5306c76955822a9c4b822ae6e8d37ff6829b5eadbd1
 patches:
   # LKE kubelets serve a self-signed certificate that names the node, not its IP, and LKE offers no
   # way to add the IP as a SAN or to obtain a CA for it (Linode's own LKE metrics-server guide,

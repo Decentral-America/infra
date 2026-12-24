@@ -54,7 +54,7 @@ jobs:
 
       - name: Install Flux CLI
         env:
-          FLUX_VERSION: '2.9.5'
+          FLUX_VERSION: '2.10.2'
           FLUX_SHA256: 'b853df82adfd7736f580692f9f734473d571606307139f8fd20c2a80dd1ff473'
         run: |
           set -euo pipefail
@@ -65,7 +65,7 @@ jobs:
           flux --version
 
       - name: Install kubectl
-        uses: azure/setup-kubectl@829323503d1be3d00ca8346e5391ca0b07a9ab0d  # v5.1.0
+        uses: azure/setup-kubectl@bda439f5f36b99b262ebdcd3613869bddb064c8e  # v5.2.0
 
       - name: Download kubeconfig from Linode API
         env:

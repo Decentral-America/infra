@@ -219,13 +219,13 @@ spec:
       dnsPolicy: ClusterFirstWithHostNet
       containers:
         - name: exporter
-          # python:3.14-slim — digest pinned to match compose/prometheus.yml's
+          # python:3.15-slim — digest pinned to match compose/prometheus.yml's
           # exporter/alert-webhook services (same base image, kept in sync).
-          image: python:3.14-slim@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0
+          image: python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a
           command: ["python3", "/app/exporter.py"]
           securityContext:
             runAsNonRoot: true
-            runAsUser: 65534 # nobody — python:3.14-slim (Debian) has no dedicated non-root user
+            runAsUser: 65534 # nobody — python:3.15-slim (Debian) has no dedicated non-root user
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities:
