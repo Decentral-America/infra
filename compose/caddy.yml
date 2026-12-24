@@ -30,7 +30,7 @@ services:
     # `rate_limit` directives; the stock upstream image lacks that module.
     # Rebuild + re-pin whenever the Dockerfile changes (base image bump,
     # module SHA bump) — see build-caddy-ratelimit.yml's own header comment.
-    image: ghcr.io/decentral-america/caddy-ratelimit@sha256:362b38d8ff59cc6519f30f612f7915bcdb44656587aab8c2118673148b588c7b
+    image: ghcr.io/decentral-america/caddy-ratelimit@sha256:07b81e80e8e973790b3b79f9bb661ca6893d29d03c727baf25c4a2233d74b549
     container_name: "caddy-${NETWORK:-mainnet}"
     # host network mode: Caddy binds directly to the host's port 80 and 443.
     # This lets it forward to scanner (127.0.0.1:3000) and data-service
