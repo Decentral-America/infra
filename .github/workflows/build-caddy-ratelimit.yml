@@ -1,7 +1,7 @@
 # ──────────────────────────────────────────────────────────────────────────────
 # Build & Publish: Caddy + caddy-ratelimit
 #
-# Builds docker/caddy-ratelimit/Dockerfile (stock Caddy 2.11.7 + the
+# Builds docker/caddy-ratelimit/Dockerfile (stock Caddy 2.11.9 + the
 # caddy-ratelimit module, which the official image doesn't ship) and pushes it
 # to ghcr.io/decentral-america/caddy-ratelimit. Run manually whenever the
 # Dockerfile changes (base image bump, module SHA bump) — this image changes
@@ -51,7 +51,7 @@ jobs:
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
 
       - name: Log in to ghcr.io
-        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f  # v4.6.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -67,7 +67,7 @@ jobs:
             type=sha,format=short
           labels: |
             org.opencontainers.image.title=Caddy (with caddy-ratelimit)
-            org.opencontainers.image.description=Stock Caddy 2.11.7 plus github.com/mholt/caddy-ratelimit, for node/matcher REST rate limiting
+            org.opencontainers.image.description=Stock Caddy 2.11.9 plus github.com/mholt/caddy-ratelimit, for node/matcher REST rate limiting
 
       - name: Build and push
         id: push

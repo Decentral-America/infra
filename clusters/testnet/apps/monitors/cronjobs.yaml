@@ -40,7 +40,7 @@ spec:
               type: RuntimeDefault
           containers:
             - name: monitor
-              image: node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f
+              image: node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33
               command: ["sh", "/app/run-canary.sh", "canary-transaction.mjs", "CanaryTransactionFailed", "canary transaction did not confirm against testnet", "CanaryWalletUnfunded", "canary wallet balance is below 10x the tx fee (re-fund from treasury)"]
               env:
                 - name: GITHUB_TOKEN
@@ -126,7 +126,7 @@ spec:
               type: RuntimeDefault
           containers:
             - name: monitor
-              image: node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f
+              image: node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33
               command: ["sh", "/app/run-canary.sh", "matcher-canary.mjs", "MatcherSettlementCanaryFailed", "a crossing order pair did not match and settle on testnet", "MatcherCanaryUnfunded", "matcher canary accounts lack DCC or CANARY (re-run matcher-canary-setup.mjs funding)"]
               env:
                 - name: GITHUB_TOKEN
@@ -214,7 +214,7 @@ spec:
               type: RuntimeDefault
           containers:
             - name: monitor
-              image: python:3.14-slim@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0
+              image: python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a
               command: ["python3", "/app/infra-liveness.py"]
               env:
                 - name: GITHUB_TOKEN
