@@ -55,7 +55,7 @@ jobs:
         if: ${{ inputs.roll }}
         env:
           FLUX_VERSION: '2.10.2'
-          FLUX_SHA256: 'b853df82adfd7736f580692f9f734473d571606307139f8fd20c2a80dd1ff473'
+          FLUX_SHA256: 'bb8d4e122bbd22224ecbbd519e0ef65d74e2468410f4293ad56926d1db769544'
         run: |
           set +e
           curl -fsSL "https://github.com/fluxcd/flux2/releases/download/v${FLUX_VERSION}/flux_${FLUX_VERSION}_linux_amd64.tar.gz" -o /tmp/flux.tar.gz 2>/dev/null
@@ -320,7 +320,7 @@ jobs:
       - name: Flux reconciliation status
         env:
           FLUX_VERSION: '2.10.2'
-          FLUX_SHA256: 'b853df82adfd7736f580692f9f734473d571606307139f8fd20c2a80dd1ff473'
+          FLUX_SHA256: 'bb8d4e122bbd22224ecbbd519e0ef65d74e2468410f4293ad56926d1db769544'
         run: |
           curl -fsSL "https://github.com/fluxcd/flux2/releases/download/v${FLUX_VERSION}/flux_${FLUX_VERSION}_linux_amd64.tar.gz" -o /tmp/flux.tar.gz 2>/dev/null
           echo "${FLUX_SHA256}  /tmp/flux.tar.gz" | sha256sum --check --status \
