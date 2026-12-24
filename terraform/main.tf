@@ -12,7 +12,7 @@ terraform {
   required_providers {
     linode = {
       source  = "linode/linode"
-      version = "~> 4.5" # v4.0.0 (2026-06-30): removed deprecated `group` (linode_instance)
+      version = "~> 4.11" # v4.0.0 (2026-06-30): removed deprecated `group` (linode_instance)
       # and `dashboard_url` (linode_lke_cluster) fields — neither is used in this repo.
       # No other breaking changes affect linode_instance/linode_firewall/
       # linode_stackscript/linode_lke_cluster. See:

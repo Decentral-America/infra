@@ -17,8 +17,8 @@ permissions:
 
 env:
   BPS_IMAGE: ghcr.io/decentral-america/blockchain-postgres-sync:00d378e701a0b13c2202a9aca1662622aa722e61
-  POSTGRES_IMAGE: postgres:18-alpine
-  REDIS_IMAGE: redis:8.10-alpine@sha256:3811787313eba226a2ef38658c6ccb91cd5e110edc89c37767de373120a0e5a0
+  POSTGRES_IMAGE: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+  REDIS_IMAGE: redis:8.12-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
   # Not secrets: the scratch services listen on the runner's loopback and die with the job.
   SCRATCH_PASSWORD: scratch-only
   DB: bps_testnet

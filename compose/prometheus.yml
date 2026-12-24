@@ -62,7 +62,7 @@ services:
         max-file: "3"
 
   exporter:
-    image: python:3.14-slim@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0
+    image: python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a
     container_name: "exporter-${NETWORK:-testnet}"
     network_mode: host
     restart: unless-stopped
@@ -83,7 +83,7 @@ services:
       NODE_URLS: "main-node=https://testnet-node.decentralchain.io"
       # Producer addresses watched by ProducerNotCommitted (comma separated); empty = not watched.
       PRODUCER_ADDRESSES: "${PRODUCER_ADDRESSES:-}"
-    # Was `wget ... | head -1 || exit 1`: python:3.14-slim has no wget, and the
+    # Was `wget ... | head -1 || exit 1`: python:3.15-slim has no wget, and the
     # pipeline's status was head's, so this could never fail. TESTNET-FINAL-PLAN Task 2.6.
     healthcheck:
       test: ["CMD", "python3", "-c", "import urllib.request,sys; sys.exit(0 if b'dcc_' in urllib.request.urlopen('http://127.0.0.1:9101/metrics', timeout=4).read() else 1)"]
@@ -257,7 +257,7 @@ services:
         max-file: "3"
 
   alert-webhook:
-    image: python:3.14-slim@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0
+    image: python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a
     container_name: "alert-webhook-${NETWORK:-testnet}"
     network_mode: host
     restart: unless-stopped
@@ -279,7 +279,7 @@ services:
     env_file:
       - /opt/dcc/secrets/alert-webhook-${NETWORK:-testnet}.env
     # Was `wget ... || exit 0`, which could never fail. It also could not have
-    # worked: python:3.14-slim ships no wget, and the webhook served no
+    # worked: python:3.15-slim ships no wget, and the webhook served no
     # /healthz route (GET returned 501). Now it uses python3 (present in the
     # image) against the /healthz route in alert-webhook.py, which returns 503
     # when GITHUB_TOKEN is unset (alerts would be silently dropped).
