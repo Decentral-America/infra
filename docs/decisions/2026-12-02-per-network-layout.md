@@ -33,3 +33,19 @@ impossible to merge without a visible template change.
 - Add SOPS Secrets and Flux components for that network (never reuse testnet keys).
 - Review the production profile against the legacy mainnet configuration.
 - Remove `clusters/<net>/NOT-ENABLED`.
+
+## Stagenet hosting (ECO-2491, decided 2026-12-23)
+Stagenet is hosted the same way as testnet: one Linode VPS plus an LKE cluster. This replaces the earlier
+plan of four plain VPSes. No four-VPS path exists in `terraform/` or `templates/network/clusters/`.
+
+Values for `terraform/stagenet.tfvars`, mirrored from `terraform/testnet.tfvars`:
+
+| Variable | Value |
+|---|---|
+| `linode_type` | `g6-standard-4` |
+| `lke_enabled` | `true` |
+| `lke_node_type` | `g6-standard-4` |
+| `lke_node_count` | `1` |
+| `lke_ha` | `false` |
+
+`tofu plan` for the stagenet workspace proves the layout when stagenet is provisioned.

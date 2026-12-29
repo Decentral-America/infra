@@ -101,11 +101,16 @@ jobs:
         run: |
           pnpm --filter-prod "@decentralchain/transactions..." --filter-prod "@decentralchain/node-api-grpc..." build
 
+      # Inputs reach the shell only through env. This workflow can be dispatched directly, so every custom
+      # spec path is checked here as well as in the dashboard.
       - name: Resolve spec set
         id: specs
+        env:
+          SUITE: ${{ inputs.suite || 'full' }}
+          SPECS_INPUT: ${{ inputs.specs }}
         run: |
           set -euo pipefail
-          case "${{ inputs.suite || 'full' }}" in
+          case "$SUITE" in
             smoke)
               echo "specs=src/network/node-api.spec.ts src/network/peers.spec.ts src/network/websocket.spec.ts src/transactions/transfer.spec.ts src/transactions/exchange.spec.ts" >> "$GITHUB_OUTPUT"
               ;;
@@ -113,7 +118,22 @@ jobs:
               echo "specs=" >> "$GITHUB_OUTPUT"
               ;;
             custom)
-              echo "specs=${{ inputs.specs }}" >> "$GITHUB_OUTPUT"
+              if [[ "$SPECS_INPUT" == *$'\n'* ]]; then
+                echo "::error::specs must be a single line"; exit 1
+              fi
+              read -ra items <<< "$SPECS_INPUT"
+              if [[ ${#items[@]} -eq 0 ]]; then
+                echo "::error::a custom run needs at least one spec"; exit 1
+              fi
+              for item in ${items[@]+"${items[@]}"}; do
+                if [[ ! "$item" =~ ^src/[a-z0-9/_-]+\.spec\.ts$ ]]; then
+                  echo "::error::specs holds a value that is not a spec path"; exit 1
+                fi
+              done
+              echo "specs=${items[*]-}" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "::error::unknown suite"; exit 1
               ;;
           esac
 
@@ -130,6 +150,8 @@ jobs:
           # peer tests meaningful if that edge rule ever changes (AUD-082).
           DCC_TEST_API_KEY: ${{ secrets.MAIN_NODE_REST_API_KEY }}
           DCC_TEST_WS_URL: wss://testnet-ws.decentralchain.io/ws
+          SUITE: ${{ inputs.suite || 'full' }}
+          SPECS: ${{ steps.specs.outputs.specs }}
         working-directory: packages/e2e-blockchain
         # Two reporters: `verbose` for a human-readable step summary, `json`
         # (to an absolute path) for the admin dashboard to parse structurally
@@ -138,11 +160,12 @@ jobs:
         # (~always 0) would mask a real vitest failure and report success.
         run: |
           set -o pipefail
-          echo "## E2E ${{ inputs.suite || 'full' }} suite — testnet" >> $GITHUB_STEP_SUMMARY
+          read -ra specs <<< "$SPECS"
+          echo "## E2E $SUITE suite — testnet" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
           pnpm exec vitest run --reporter=verbose --reporter=json --outputFile=/tmp/e2e-results.json \
-            ${{ steps.specs.outputs.specs }} \
+            ${specs[@]+"${specs[@]}"} \
             2>&1 | tee -a $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
 
