@@ -122,6 +122,9 @@ jobs:
                 echo "::error::specs must be a single line"; exit 1
               fi
               read -ra items <<< "$SPECS_INPUT"
+              if [[ ${#items[@]} -eq 0 ]]; then
+                echo "::error::a custom run needs at least one spec"; exit 1
+              fi
               for item in ${items[@]+"${items[@]}"}; do
                 if [[ ! "$item" =~ ^src/[a-z0-9/_-]+\.spec\.ts$ ]]; then
                   echo "::error::specs holds a value that is not a spec path"; exit 1

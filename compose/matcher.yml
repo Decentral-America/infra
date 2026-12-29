@@ -59,7 +59,8 @@ services:
     healthcheck:
       test: ["CMD", "/usr/local/bin/healthcheck.sh"]
       interval: 30s
-      timeout: 5s
+      # Above the script's own 5 s read timeout.
+      timeout: 10s
       # Covers the matcher recovery timeouts (10 min snapshots + 20 min events).
       start_period: 1800s
       retries: 5
