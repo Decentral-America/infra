@@ -83,12 +83,15 @@ services:
       PAIRS_UPDATE_TIMEOUT: "30000"
     healthcheck:
       # No HTTP server here, so the image's HEALTHCHECK (GET :3000/health) does not apply.
-      # PID 1 is the node process: alive = healthy; a crash exits and restarts the container.
-      test: ["CMD-SHELL", "kill -0 1"]
+      # The daemon rewrites /tmp/pairs-daemon.ok after every successful table rebuild (ECO-2122,
+      # apps/data-service/src/daemons/pairs/health.ts). Healthy = the marker was written in the last
+      # 5 minutes (rebuild every 60s, timeout 30s), so a hung or failing daemon is caught, not just a dead one.
+      # Needs an image built after that change. busybox find supports -mmin.
+      test: ["CMD-SHELL", "test -n \"$$(find /tmp/pairs-daemon.ok -mmin -5 2>/dev/null)\""]
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 20s
+      start_period: 90s
     security_opt:
       - no-new-privileges:true
     cap_drop:

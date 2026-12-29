@@ -31,11 +31,12 @@ services:
     # The blockchain-postgres-sync binary serves an axum HTTP server on
     # METRICS_PORT (default 9090) with /health and /readiness endpoints.
     # /readiness also validates the PostgreSQL connection pool.
-    # The image ships curl (debian:12-slim runtime), matching the Dockerfile HEALTHCHECK.
+    # The image has no curl any more (ECO-2122): /usr/local/bin/bps-healthcheck is a bash /dev/tcp GET that
+    # succeeds only on HTTP 200 and reads BPS_METRICS_PORT. It exists from the first image built after that change.
     # We pin the compose healthcheck explicitly so `docker compose up --wait`
     # blocks until the DB connection is verified, not just until the process starts.
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:${BPS_METRICS_PORT:-9090}/readiness"]
+      test: ["CMD", "/usr/local/bin/bps-healthcheck", "/readiness"]
       interval: 30s
       timeout: 10s
       retries: 5
